@@ -1,10 +1,15 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import {
   computeMusclePathLength,
   computeStretchNorm,
+  mixSrgbInLinearSpace,
+  NEUTRAL_MUSCLE_RGB,
   resolveClipEffortMap,
   resolveClipUseRoles,
+  ROLE_PALETTE_RGB,
   sampleEffortCurve,
   type JointWorldPose,
 } from "../src/three/muscleMetrics";
@@ -40,15 +45,57 @@ describe("muscleMetrics", () => {
     expect(map.has("external_oblique_r")).toBe(false);
   });
 
-  it("resolves clip use roles with drive > assist > hold precedence", () => {
+  it("resolves clip use roles with drive > assist > hold precedence and < 0.30 minor tier", () => {
     const roles = resolveClipUseRoles({
       drives: { gluteus_maximus_l: 0.85 },
-      assists: { gluteus_maximus_l: 0.3, soleus_l: 0.4 },
-      holds: { erector_spinae_l: 0.5 },
+      assists: { gluteus_maximus_l: 0.3, soleus_l: 0.4, pectoralis_minor_l: 0.25 },
+      holds: { erector_spinae_l: 0.5, transversus_abdominis_l: 0.24 },
     });
-    expect(roles.get("gluteus_maximus_l")).toEqual({ role: "drive", weight: 0.85 });
-    expect(roles.get("soleus_l")).toEqual({ role: "assist", weight: 0.4 });
-    expect(roles.get("erector_spinae_l")).toEqual({ role: "hold", weight: 0.5 });
+    expect(roles.get("gluteus_maximus_l")).toEqual({
+      role: "drive",
+      upstreamRole: "drive",
+      weight: 0.85,
+    });
+    expect(roles.get("soleus_l")).toEqual({
+      role: "assist",
+      upstreamRole: "assist",
+      weight: 0.4,
+    });
+    expect(roles.get("pectoralis_minor_l")).toEqual({
+      role: "minor",
+      upstreamRole: "assist",
+      weight: 0.25,
+    });
+    expect(roles.get("erector_spinae_l")).toEqual({
+      role: "hold",
+      upstreamRole: "hold",
+      weight: 0.5,
+    });
+    expect(roles.get("transversus_abdominis_l")).toEqual({
+      role: "minor",
+      upstreamRole: "hold",
+      weight: 0.24,
+    });
+  });
+
+  it("mixes sRGB colors in linear RGB space and matches SPEC role palette hex values", () => {
+    expect(NEUTRAL_MUSCLE_RGB).toEqual([166, 171, 179]);
+    expect(ROLE_PALETTE_RGB.drive).toEqual([165, 28, 60]);
+    expect(ROLE_PALETTE_RGB.assist).toEqual([52, 127, 190]);
+    expect(ROLE_PALETTE_RGB.hold).toEqual([52, 127, 190]);
+    expect(ROLE_PALETTE_RGB.minor).toEqual([217, 171, 61]);
+    expect(ROLE_PALETTE_RGB.stretch).toEqual([128, 82, 183]);
+
+    expect(mixSrgbInLinearSpace(NEUTRAL_MUSCLE_RGB, ROLE_PALETTE_RGB.drive, 0)).toEqual(
+      NEUTRAL_MUSCLE_RGB
+    );
+    expect(mixSrgbInLinearSpace(NEUTRAL_MUSCLE_RGB, ROLE_PALETTE_RGB.drive, 1)).toEqual(
+      ROLE_PALETTE_RGB.drive
+    );
+    // Linear midpoint between bright neutral and dark crimson is brighter than naive sRGB lerp
+    const mid = mixSrgbInLinearSpace(NEUTRAL_MUSCLE_RGB, ROLE_PALETTE_RGB.drive, 0.5);
+    const naiveG = Math.round((171 + 28) / 2);
+    expect(mid[1]).toBeGreaterThan(naiveG);
   });
 
   it("computes exact exterior tangent-arc geodesic length even when chord passes through sphere center", () => {
@@ -76,7 +123,6 @@ describe("muscleMetrics", () => {
     ];
 
     const len = computeMusclePathLength(attachments, (j) => poses[j]);
-    // Exact exterior tangent-arc length around sphere of radius r from (0,+d,0) to (0,-d,0)
     const expected = 2 * Math.sqrt(d * d - r * r) + r * (Math.PI - 2 * Math.acos(r / d));
     expect(len).toBeCloseTo(expected, 5);
     expect(len).toBeGreaterThan(2 * d);
@@ -90,7 +136,82 @@ describe("muscleMetrics", () => {
   });
 });
 
-describe("filterExercises", () => {
+describe("M2-02 catalog integrity & search", () => {
+  it("ships all 8/8 upstream dynamic clips + goblet squat + 7 independent compiled poses with valid muscle IDs", () => {
+    const metaPath = path.resolve(
+      process.cwd(),
+      "public/assets/human-muscle-rig/human-muscle-rig.json"
+    );
+    const meta = JSON.parse(fs.readFileSync(metaPath, "utf8")) as {
+      structures: { id: string }[];
+      clips: { name: string }[];
+      poses: Record<string, unknown>;
+    };
+    const validIds = new Set(meta.structures.map((s) => s.id));
+
+    expect(EXERCISES.length).toBe(16);
+
+    const shippedClips = new Set(
+      EXERCISES.filter((e) => e.motion.kind === "clip").map((e) =>
+        e.motion.kind === "clip" ? e.motion.clipName : ""
+      )
+    );
+    for (const c of meta.clips) {
+      expect(shippedClips.has(c.name)).toBe(true);
+    }
+
+    const shippedPoses = new Set(
+      EXERCISES.filter((e) => e.motion.kind === "static_pose").map((e) =>
+        e.motion.kind === "static_pose" ? e.motion.poseName : ""
+      )
+    );
+    for (const pk of [
+      "wall_sit",
+      "plank",
+      "glute_bridge",
+      "deep_lunge",
+      "doorway_stretch",
+      "overhead_triceps_stretch",
+      "half_kneeling_stretch",
+    ]) {
+      expect(shippedPoses.has(pk)).toBe(true);
+      expect(meta.poses[pk]).toBeDefined();
+    }
+
+    for (const ex of EXERCISES) {
+      expect(ex.muscles.length).toBeGreaterThanOrEqual(5);
+      expect(ex.muscles.length).toBeLessThanOrEqual(6);
+      expect(ex.motion.mistakes.length).toBeGreaterThanOrEqual(1);
+      for (const m of ex.muscles) {
+        for (const id of m.ids) {
+          expect(validIds.has(id), `${ex.id} invalid structure id: ${id}`).toBe(true);
+        }
+      }
+    }
+
+    // Dynamic exercises multi-mistake coverage per M2-02 exit criteria
+    const countMistakes = (id: string) =>
+      EXERCISES.find((e) => e.id === id)!.motion.mistakes.length;
+    expect(countMistakes("bodyweight_squat")).toBeGreaterThanOrEqual(3);
+    expect(countMistakes("dumbbell_goblet_squat")).toBeGreaterThanOrEqual(3);
+    expect(countMistakes("standard_push_up")).toBeGreaterThanOrEqual(3);
+    expect(countMistakes("chin_up")).toBeGreaterThanOrEqual(2);
+    expect(countMistakes("crunch")).toBeGreaterThanOrEqual(2);
+    expect(countMistakes("jumping_jack")).toBeGreaterThanOrEqual(2);
+    expect(countMistakes("side_bend")).toBeGreaterThanOrEqual(2);
+    expect(countMistakes("pike_push_up")).toBeGreaterThanOrEqual(2);
+    expect(countMistakes("handstand_push_up")).toBeGreaterThanOrEqual(2);
+
+    // Crunch safe hand-position copy in all 3 languages
+    const crunch = EXERCISES.find((e) => e.id === "crunch")!;
+    expect(crunch.safetyTip["zh-CN"]).toContain("轻触耳侧");
+    expect(crunch.safetyTip["zh-CN"]).toContain("抱胸");
+    expect(crunch.safetyTip["zh-CN"]).toContain("后脑勺");
+    expect(crunch.safetyTip["zh-TW"]).toContain("輕觸耳側");
+    expect(crunch.safetyTip.en.toLowerCase()).toContain("ear");
+    expect(crunch.safetyTip.en.toLowerCase()).toContain("chest");
+  });
+
   it("ranks multi-word full intersection matches above partial matches", () => {
     const results = filterExercises(EXERCISES, "哑铃 深蹲", new Set(), new Set());
     expect(results.length).toBeGreaterThan(0);

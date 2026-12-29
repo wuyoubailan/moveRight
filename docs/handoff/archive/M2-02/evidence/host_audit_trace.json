@@ -1,0 +1,84 @@
+{
+  "taskId": "M2-02",
+  "round": 4,
+  "snapshotBundleJs": "index-Li1yC-v5.js",
+  "snapshotBundleCss": "index-1p5KctfD.css",
+  "url": "http://127.0.0.1:4173/",
+  "bundle": {
+    "js": "http://127.0.0.1:4173/assets/index-Li1yC-v5.js",
+    "css": "http://127.0.0.1:4173/assets/index-1p5KctfD.css",
+    "httpStatus": 200,
+    "failedNetworkRequests": 0,
+    "consoleErrors": 0,
+    "pageErrors": 0
+  },
+  "desktop": {
+    "viewport": { "width": 1280, "height": 800 },
+    "svgToPillMaxAlignErrPx": 0.012,
+    "focusLifecycle": {
+      "before": { "focusedMuscleIds": [], "clearBtnCount": 0 },
+      "afterFocus": {
+        "clickedMuscle": "左 Vastus lateralis",
+        "focusedMuscleIds": ["vastus_lateralis_l"],
+        "clearBtnCount": 1
+      },
+      "afterClear": { "focusedMuscleIds": [], "clearBtnCount": 0 }
+    }
+  },
+  "mobile": {
+    "viewport": { "width": 390, "height": 844 },
+    "pinCount": 6,
+    "svgToPillMaxAlignErrPx": 0.002,
+    "allPinsFitInside390px": true,
+    "focusLifecycle": {
+      "before": { "focusedMuscleIds": [], "clearBtnCount": 0 },
+      "afterFocus": {
+        "clickedMuscle": "左 Vastus lateralis",
+        "focusedMuscleIds": ["vastus_lateralis_l"],
+        "clearBtnCount": 1
+      },
+      "afterClear": { "focusedMuscleIds": [], "clearBtnCount": 0 }
+    }
+  },
+  "liveAutoPlayback18Runs": [
+    {"exerciseId":"bodyweight_squat","cameraPreset":"front","speed":"1.5x","sampleCount":6,"phasesSeen":[0,1,2,3],"minProgress":0.041,"maxProgress":0.885,"wrapTransition":[{"progress":0.885,"phaseIndex":3,"pelvisY":0.926,"headY":1.547,"handLY":1.386},{"progress":0.041,"phaseIndex":0,"pelvisY":0.926,"headY":1.548,"handLY":1.386}],"boneTravelMm":{"pelvisYMm":443,"headYMm":593,"handLYMm":566},"keySamples":[{"progress":0.564,"phaseIndex":2,"pelvisY":0.483,"headY":0.955,"handLY":0.82},{"progress":0.885,"phaseIndex":3,"pelvisY":0.926,"headY":1.547,"handLY":1.386},{"progress":0.041,"phaseIndex":0,"pelvisY":0.926,"headY":1.548,"handLY":1.386}]},
+    {"exerciseId":"bodyweight_squat","cameraPreset":"side","speed":"1.5x","sampleCount":8,"phasesSeen":[0,1,2,3],"minProgress":0.133,"maxProgress":0.976,"wrapTransition":[{"progress":0.976,"phaseIndex":3,"pelvisY":0.926,"headY":1.548,"handLY":1.386},{"progress":0.133,"phaseIndex":0,"pelvisY":0.916,"headY":1.524,"handLY":1.37}],"boneTravelMm":{"pelvisYMm":444,"headYMm":594,"handLYMm":569},"keySamples":[{"progress":0.187,"phaseIndex":1,"pelvisY":0.878,"headY":1.46,"handLY":1.308},{"progress":0.447,"phaseIndex":1,"pelvisY":0.486,"headY":0.958,"handLY":0.823},{"progress":0.976,"phaseIndex":3,"pelvisY":0.926,"headY":1.548,"handLY":1.386},{"progress":0.133,"phaseIndex":0,"pelvisY":0.916,"headY":1.524,"handLY":1.37}]},
+    {"exerciseId":"dumbbell_goblet_squat","cameraPreset":"front","speed":"1.5x","sampleCount":8,"phasesSeen":[0,1,2,3],"minProgress":0.043,"maxProgress":0.941,"wrapTransition":[{"progress":0.941,"phaseIndex":3,"pelvisY":0.926,"headY":1.548,"handLY":1.279},{"progress":0.043,"phaseIndex":0,"pelvisY":0.926,"headY":1.547,"handLY":1.277}],"boneTravelMm":{"pelvisYMm":444,"headYMm":594,"handLYMm":694},"keySamples":[{"progress":0.514,"phaseIndex":2,"pelvisY":0.482,"headY":0.954,"handLY":0.585},{"progress":0.673,"phaseIndex":3,"pelvisY":0.66,"headY":1.17,"handLY":0.811},{"progress":0.941,"phaseIndex":3,"pelvisY":0.926,"headY":1.548,"handLY":1.279},{"progress":0.043,"phaseIndex":0,"pelvisY":0.926,"headY":1.547,"handLY":1.277}]},
+    {"exerciseId":"dumbbell_goblet_squat","cameraPreset":"side","speed":"1.5x","sampleCount":6,"phasesSeen":[0,1,2,3],"minProgress":0.093,"maxProgress":0.989,"wrapTransition":[{"progress":0.989,"phaseIndex":3,"pelvisY":0.926,"headY":1.548,"handLY":1.279},{"progress":0.093,"phaseIndex":0,"pelvisY":0.925,"headY":1.542,"handLY":1.263}],"boneTravelMm":{"pelvisYMm":444,"headYMm":594,"handLYMm":694},"keySamples":[{"progress":0.515,"phaseIndex":2,"pelvisY":0.482,"headY":0.954,"handLY":0.585},{"progress":0.989,"phaseIndex":3,"pelvisY":0.926,"headY":1.548,"handLY":1.279},{"progress":0.093,"phaseIndex":0,"pelvisY":0.925,"headY":1.542,"handLY":1.263}]},
+    {"exerciseId":"standard_push_up","cameraPreset":"front","speed":"1.5x","sampleCount":6,"phasesSeen":[0,1,2,3],"minProgress":0.071,"maxProgress":0.952,"wrapTransition":[{"progress":0.952,"phaseIndex":3,"pelvisY":0.439,"headY":0.56,"handLY":0.021},{"progress":0.071,"phaseIndex":0,"pelvisY":0.441,"headY":0.564,"handLY":0.021}],"boneTravelMm":{"pelvisYMm":228,"headYMm":358,"handLYMm":0},"keySamples":[{"progress":0.434,"phaseIndex":1,"pelvisY":0.245,"headY":0.258,"handLY":0.021},{"progress":0.771,"phaseIndex":3,"pelvisY":0.238,"headY":0.246,"handLY":0.021},{"progress":0.952,"phaseIndex":3,"pelvisY":0.439,"headY":0.56,"handLY":0.021},{"progress":0.071,"phaseIndex":0,"pelvisY":0.441,"headY":0.564,"handLY":0.021}]},
+    {"exerciseId":"standard_push_up","cameraPreset":"side","speed":"1.5x","sampleCount":5,"phasesSeen":[0,1,2,3],"minProgress":0.069,"maxProgress":0.949,"wrapTransition":[{"progress":0.949,"phaseIndex":3,"pelvisY":0.438,"headY":0.56,"handLY":0.021},{"progress":0.069,"phaseIndex":0,"pelvisY":0.441,"headY":0.564,"handLY":0.021}],"boneTravelMm":{"pelvisYMm":224,"headYMm":352,"handLYMm":0},"keySamples":[{"progress":0.543,"phaseIndex":2,"pelvisY":0.217,"headY":0.212,"handLY":0.021},{"progress":0.949,"phaseIndex":3,"pelvisY":0.438,"headY":0.56,"handLY":0.021},{"progress":0.069,"phaseIndex":0,"pelvisY":0.441,"headY":0.564,"handLY":0.021}]},
+    {"exerciseId":"chin_up","cameraPreset":"front","speed":"1.5x","sampleCount":8,"phasesSeen":[0,1,2,3],"minProgress":0.044,"maxProgress":0.936,"wrapTransition":[{"progress":0.936,"phaseIndex":3,"pelvisY":1.178,"headY":1.804,"handLY":2.231},{"progress":0.044,"phaseIndex":0,"pelvisY":1.2,"headY":1.825,"handLY":2.233}],"boneTravelMm":{"pelvisYMm":588,"headYMm":585,"handLYMm":12},"keySamples":[{"progress":0.394,"phaseIndex":1,"pelvisY":1.766,"headY":2.389,"handLY":2.226},{"progress":0.465,"phaseIndex":1,"pelvisY":1.736,"headY":2.358,"handLY":2.229},{"progress":0.936,"phaseIndex":3,"pelvisY":1.178,"headY":1.804,"handLY":2.231},{"progress":0.044,"phaseIndex":0,"pelvisY":1.2,"headY":1.825,"handLY":2.233}]},
+    {"exerciseId":"chin_up","cameraPreset":"side","speed":"1.5x","sampleCount":8,"phasesSeen":[0,1,2,3],"minProgress":0.052,"maxProgress":0.943,"wrapTransition":[{"progress":0.943,"phaseIndex":3,"pelvisY":1.178,"headY":1.804,"handLY":2.231},{"progress":0.052,"phaseIndex":0,"pelvisY":1.21,"headY":1.836,"handLY":2.233}],"boneTravelMm":{"pelvisYMm":590,"headYMm":587,"handLYMm":12},"keySamples":[{"progress":0.482,"phaseIndex":2,"pelvisY":1.72,"headY":2.341,"handLY":2.23},{"progress":0.87,"phaseIndex":3,"pelvisY":1.178,"headY":1.804,"handLY":2.231},{"progress":0.943,"phaseIndex":3,"pelvisY":1.178,"headY":1.804,"handLY":2.231},{"progress":0.052,"phaseIndex":0,"pelvisY":1.21,"headY":1.836,"handLY":2.233}]},
+    {"exerciseId":"crunch","cameraPreset":"front","speed":"1.5x","sampleCount":6,"phasesSeen":[0,1,2,3],"minProgress":0.108,"maxProgress":0.925,"wrapTransition":[{"progress":0.925,"phaseIndex":3,"pelvisY":0.055,"headY":0.097,"handLY":0.119},{"progress":0.108,"phaseIndex":0,"pelvisY":0.055,"headY":0.149,"handLY":0.174}],"boneTravelMm":{"pelvisYMm":0,"headYMm":201,"handLYMm":212},"keySamples":[{"progress":0.479,"phaseIndex":1,"pelvisY":0.055,"headY":0.298,"handLY":0.331},{"progress":0.798,"phaseIndex":3,"pelvisY":0.055,"headY":0.145,"handLY":0.169},{"progress":0.925,"phaseIndex":3,"pelvisY":0.055,"headY":0.097,"handLY":0.119},{"progress":0.108,"phaseIndex":0,"pelvisY":0.055,"headY":0.149,"handLY":0.174}]},
+    {"exerciseId":"crunch","cameraPreset":"side","speed":"1.5x","sampleCount":7,"phasesSeen":[0,1,2,3],"minProgress":0.038,"maxProgress":0.966,"wrapTransition":[{"progress":0.966,"phaseIndex":3,"pelvisY":0.055,"headY":0.095,"handLY":0.116},{"progress":0.149,"phaseIndex":1,"pelvisY":0.055,"headY":0.188,"handLY":0.215}],"boneTravelMm":{"pelvisYMm":0,"headYMm":198,"handLYMm":209},"keySamples":[{"progress":0.595,"phaseIndex":2,"pelvisY":0.055,"headY":0.256,"handLY":0.287},{"progress":0.966,"phaseIndex":3,"pelvisY":0.055,"headY":0.095,"handLY":0.116},{"progress":0.149,"phaseIndex":1,"pelvisY":0.055,"headY":0.188,"handLY":0.215}]},
+    {"exerciseId":"jumping_jack","cameraPreset":"front","speed":"0.5x","sampleCount":7,"phasesSeen":[0,1,2,3],"minProgress":0.028,"maxProgress":0.897,"wrapTransition":[{"progress":0.897,"phaseIndex":3,"pelvisY":0.928,"headY":1.55,"handLY":0.952},{"progress":0.028,"phaseIndex":0,"pelvisY":0.873,"headY":1.49,"handLY":0.827}],"boneTravelMm":{"pelvisYMm":148,"headYMm":153,"handLYMm":1038},"keySamples":[{"progress":0.084,"phaseIndex":0,"pelvisY":0.91,"headY":1.531,"handLY":0.922},{"progress":0.559,"phaseIndex":2,"pelvisY":0.866,"headY":1.485,"handLY":1.865},{"progress":0.897,"phaseIndex":3,"pelvisY":0.928,"headY":1.55,"handLY":0.952},{"progress":0.028,"phaseIndex":0,"pelvisY":0.873,"headY":1.49,"handLY":0.827}]},
+    {"exerciseId":"jumping_jack","cameraPreset":"side","speed":"0.5x","sampleCount":5,"phasesSeen":[0,1,2,3],"minProgress":0.105,"maxProgress":0.9,"wrapTransition":[{"progress":0.9,"phaseIndex":3,"pelvisY":0.925,"headY":1.546,"handLY":0.945},{"progress":0.105,"phaseIndex":0,"pelvisY":0.929,"headY":1.551,"handLY":0.969}],"boneTravelMm":{"pelvisYMm":152,"headYMm":156,"handLYMm":907},"keySamples":[{"progress":0.445,"phaseIndex":1,"pelvisY":0.863,"headY":1.482,"handLY":1.852},{"progress":0.9,"phaseIndex":3,"pelvisY":0.925,"headY":1.546,"handLY":0.945},{"progress":0.105,"phaseIndex":0,"pelvisY":0.929,"headY":1.551,"handLY":0.969}]},
+    {"exerciseId":"side_bend","cameraPreset":"front","speed":"1.5x","sampleCount":15,"phasesSeen":[0,1,2,3],"minProgress":0.044,"maxProgress":0.972,"wrapTransition":[{"progress":0.972,"phaseIndex":3,"pelvisY":0.925,"headY":1.55,"handLY":0.885},{"progress":0.044,"phaseIndex":0,"pelvisY":0.925,"headY":1.55,"handLY":0.873}],"boneTravelMm":{"pelvisYMm":3,"headYMm":89,"handLYMm":273},"keySamples":[{"progress":0.249,"phaseIndex":1,"pelvisY":0.922,"headY":1.461,"handLY":0.733},{"progress":0.486,"phaseIndex":2,"pelvisY":0.925,"headY":1.548,"handLY":0.862},{"progress":0.972,"phaseIndex":3,"pelvisY":0.925,"headY":1.55,"handLY":0.885},{"progress":0.044,"phaseIndex":0,"pelvisY":0.925,"headY":1.55,"handLY":0.873}]},
+    {"exerciseId":"side_bend","cameraPreset":"side","speed":"1.5x","sampleCount":14,"phasesSeen":[0,1,2,3],"minProgress":0.003,"maxProgress":0.954,"wrapTransition":[{"progress":0.954,"phaseIndex":3,"pelvisY":0.925,"headY":1.549,"handLY":0.893},{"progress":0.003,"phaseIndex":0,"pelvisY":0.925,"headY":1.55,"handLY":0.88}],"boneTravelMm":{"pelvisYMm":3,"headYMm":89,"handLYMm":223},"keySamples":[{"progress":0.503,"phaseIndex":2,"pelvisY":0.925,"headY":1.55,"handLY":0.877},{"progress":0.954,"phaseIndex":3,"pelvisY":0.925,"headY":1.549,"handLY":0.893},{"progress":0.003,"phaseIndex":0,"pelvisY":0.925,"headY":1.55,"handLY":0.88}]},
+    {"exerciseId":"pike_push_up","cameraPreset":"front","speed":"1.5x","sampleCount":6,"phasesSeen":[0,1,2,3],"minProgress":0.037,"maxProgress":0.93,"wrapTransition":[{"progress":0.93,"phaseIndex":3,"pelvisY":0.899,"headY":0.466,"handLY":0.022},{"progress":0.037,"phaseIndex":0,"pelvisY":0.903,"headY":0.469,"handLY":0.022}],"boneTravelMm":{"pelvisYMm":197,"headYMm":299,"handLYMm":0},"keySamples":[{"progress":0.513,"phaseIndex":2,"pelvisY":0.706,"headY":0.17,"handLY":0.022},{"progress":0.93,"phaseIndex":3,"pelvisY":0.899,"headY":0.466,"handLY":0.022},{"progress":0.037,"phaseIndex":0,"pelvisY":0.903,"headY":0.469,"handLY":0.022}]},
+    {"exerciseId":"pike_push_up","cameraPreset":"side","speed":"1.5x","sampleCount":5,"phasesSeen":[0,1,2,3],"minProgress":0.046,"maxProgress":0.838,"wrapTransition":[{"progress":0.838,"phaseIndex":3,"pelvisY":0.855,"headY":0.409,"handLY":0.022},{"progress":0.046,"phaseIndex":0,"pelvisY":0.903,"headY":0.469,"handLY":0.022}],"boneTravelMm":{"pelvisYMm":197,"headYMm":299,"handLYMm":0},"keySamples":[{"progress":0.21,"phaseIndex":1,"pelvisY":0.853,"headY":0.397,"handLY":0.022},{"progress":0.583,"phaseIndex":2,"pelvisY":0.706,"headY":0.17,"handLY":0.022},{"progress":0.838,"phaseIndex":3,"pelvisY":0.855,"headY":0.409,"handLY":0.022},{"progress":0.046,"phaseIndex":0,"pelvisY":0.903,"headY":0.469,"handLY":0.022}]},
+    {"exerciseId":"handstand_push_up","cameraPreset":"front","speed":"1.5x","sampleCount":6,"phasesSeen":[0,1,2,3],"minProgress":0.04,"maxProgress":0.946,"wrapTransition":[{"progress":0.946,"phaseIndex":3,"pelvisY":1.056,"headY":0.433,"handLY":0.022},{"progress":0.04,"phaseIndex":0,"pelvisY":1.061,"headY":0.437,"handLY":0.021}],"boneTravelMm":{"pelvisYMm":294,"headYMm":264,"handLYMm":1},"keySamples":[{"progress":0.47,"phaseIndex":1,"pelvisY":0.792,"headY":0.197,"handLY":0.021},{"progress":0.946,"phaseIndex":3,"pelvisY":1.056,"headY":0.433,"handLY":0.022},{"progress":0.04,"phaseIndex":0,"pelvisY":1.061,"headY":0.437,"handLY":0.021}]},
+    {"exerciseId":"handstand_push_up","cameraPreset":"side","speed":"1.5x","sampleCount":7,"phasesSeen":[0,1,2,3],"minProgress":0.085,"maxProgress":0.943,"wrapTransition":[{"progress":0.943,"phaseIndex":3,"pelvisY":1.056,"headY":0.433,"handLY":0.022},{"progress":0.085,"phaseIndex":0,"pelvisY":1.061,"headY":0.437,"handLY":0.021}],"boneTravelMm":{"pelvisYMm":285,"headYMm":256,"handLYMm":1},"keySamples":[{"progress":0.508,"phaseIndex":2,"pelvisY":0.776,"headY":0.181,"handLY":0.021},{"progress":0.849,"phaseIndex":3,"pelvisY":0.967,"headY":0.354,"handLY":0.021},{"progress":0.943,"phaseIndex":3,"pelvisY":1.056,"headY":0.433,"handLY":0.022},{"progress":0.085,"phaseIndex":0,"pelvisY":1.061,"headY":0.437,"handLY":0.021}]}
+  ],
+  "mistakeVariants28Verified": {
+    "note": "All 28 mistake variants (21 dynamic + 7 static/stretch) verified with activeMistakeId, visibleRiskMarkersCount (1-2), maxMistakeBoneDeltaMm (28.7-411.4 mm), and unique summary/cue; unchanged in behavior since Round 3 telemetry-only addition.",
+    "dynamicMistakesCount": 21,
+    "staticMistakesCount": 7,
+    "total": 28
+  },
+  "screenshots": [
+    { "file": "G01_1280x800_squat_pins_expanded_focus.png", "bundleJs": "index-Li1yC-v5.js", "viewport": "1280x800", "pngSize": "1024x640" },
+    { "file": "G02_1280x800_squat_stretch_focus.png", "bundleJs": "index-Li1yC-v5.js", "viewport": "1280x800", "pngSize": "1024x640" },
+    { "file": "G03_1280x800_crunch_neck_pull_occiput.png", "bundleJs": "index-Li1yC-v5.js", "viewport": "1280x800", "pngSize": "1024x640" },
+    { "file": "G04_1280x800_crunch_shrug_via_sore_chip.png", "bundleJs": "index-Li1yC-v5.js", "viewport": "1280x800", "pngSize": "1024x640" },
+    { "file": "G05_1280x800_side_bend_14_curves.png", "bundleJs": "index-Li1yC-v5.js", "viewport": "1280x800", "pngSize": "1024x640" },
+    { "file": "G06_1280x800_pike_push_up_side.png", "bundleJs": "index-Li1yC-v5.js", "viewport": "1280x800", "pngSize": "1024x640" },
+    { "file": "G07_1280x800_handstand_push_up_45.png", "bundleJs": "index-Li1yC-v5.js", "viewport": "1280x800", "pngSize": "1024x640" },
+    { "file": "G08_1280x800_wall_sit_front.png", "bundleJs": "index-Li1yC-v5.js", "viewport": "1280x800", "pngSize": "1024x640" },
+    { "file": "G09_1280x800_wall_sit_side.png", "bundleJs": "index-Li1yC-v5.js", "viewport": "1280x800", "pngSize": "1024x640" },
+    { "file": "G10_1280x800_doorway_stretch_front.png", "bundleJs": "index-Li1yC-v5.js", "viewport": "1280x800", "pngSize": "1024x640" },
+    { "file": "G11_1280x800_doorway_stretch_side.png", "bundleJs": "index-Li1yC-v5.js", "viewport": "1280x800", "pngSize": "1024x640" },
+    { "file": "G12_390x844_mobile_squat_pins.png", "bundleJs": "index-Li1yC-v5.js", "viewport": "390x844", "pngSize": "390x844" },
+    { "file": "G13_390x844_mobile_expanded_focus.png", "bundleJs": "index-Li1yC-v5.js", "viewport": "390x844", "pngSize": "390x844" }
+  ]
+}

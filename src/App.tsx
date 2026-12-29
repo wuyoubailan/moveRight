@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  CATEGORY_LABEL_KEY,
   EFFORT_SOURCE_KEY,
   EQUIPMENT_GUIDES,
   EXERCISES,
@@ -10,12 +11,16 @@ import {
 } from "./data/exercises";
 import { RigStage } from "./three/RigStage";
 import type {
+  AnatomyCalloutPin,
   CameraPresetId,
   EquipmentId,
   GoalId,
+  HeatViewMode,
   LangCode,
   LiveMuscleMetric,
+  MuscleRole,
   PickedStructureInfo,
+  TrackedMuscleDetail,
 } from "./types/exercise";
 
 const LANG_STORAGE_KEY = "moveright.lang";
@@ -39,6 +44,8 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string>(EXERCISES[0].id);
 
   const [isMistake, setIsMistake] = useState(false);
+  const [activeMistakeIdx, setActiveMistakeIdx] = useState(0);
+  const [heatViewMode, setHeatViewMode] = useState<HeatViewMode>("effort");
   const [isXray, setIsXray] = useState(false);
   const [showArrows, setShowArrows] = useState(true);
   const [showLatin, setShowLatin] = useState(false);
@@ -46,6 +53,11 @@ export function App() {
   const [speed, setSpeed] = useState(1.0);
   const [phaseIdx, setPhaseIdx] = useState(0);
   const [activeCam, setActiveCam] = useState<CameraPresetId>("hero45");
+
+  const [expandAllMuscles, setExpandAllMuscles] = useState(false);
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const [trackedMuscles, setTrackedMuscles] = useState<TrackedMuscleDetail[]>([]);
+  const [calloutPins, setCalloutPins] = useState<AnatomyCalloutPin[]>([]);
 
   const [showWorkoutModal, setShowWorkoutModal] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -72,6 +84,9 @@ export function App() {
 
   const hasActiveFilters =
     query.trim().length > 0 || selectedGoals.size > 0 || selectedEquips.size > 0;
+
+  const activeMistake =
+    currentExercise.motion.mistakes[activeMistakeIdx] ?? currentExercise.motion.mistakes[0] ?? null;
 
   useEffect(() => {
     document.title = `MoveRight — ${UI_DICT[lang].subtitle}`;
@@ -107,6 +122,12 @@ export function App() {
       onMetricsUpdate: (metrics) => {
         if (!cancelled) setLiveMetrics(metrics);
       },
+      onTrackedMusclesUpdate: (list) => {
+        if (!cancelled) setTrackedMuscles(list);
+      },
+      onCalloutPinsUpdate: (pins) => {
+        if (!cancelled) setCalloutPins(pins);
+      },
       onPropStatusChange: (prop, status, message) => {
         if (cancelled || prop !== "pullup_bar") return;
         setPullupBarError(status === "error" ? (message ?? "Load failed") : null);
@@ -128,15 +149,28 @@ export function App() {
   // Sync selected exercise to 3D rig
   useEffect(() => {
     if (!stageRef.current || loading) return;
-    stageRef.current.setExercise(currentExercise, true);
+    const nextHeatMode: HeatViewMode =
+      currentExercise.effortSource === "unavailable" ? "stretch" : "effort";
+    setHeatViewMode(nextHeatMode);
     setActiveCam(currentExercise.defaultCamera);
     setIsMistake(false);
-    stageRef.current.setMistakeMode(false);
+    setActiveMistakeIdx(0);
+    setExpandAllMuscles(false);
+    setFocusedKey(null);
+
+    stageRef.current.setHeatViewMode(nextHeatMode);
+    stageRef.current.setMistakeMode(false, 0);
+    stageRef.current.setFocusedMuscles(null);
+    stageRef.current.setExercise(currentExercise, true);
   }, [currentExercise, loading]);
 
   useEffect(() => {
-    stageRef.current?.setMistakeMode(isMistake);
-  }, [isMistake]);
+    stageRef.current?.setMistakeMode(isMistake, activeMistakeIdx);
+  }, [isMistake, activeMistakeIdx]);
+
+  useEffect(() => {
+    stageRef.current?.setHeatViewMode(heatViewMode);
+  }, [heatViewMode]);
 
   useEffect(() => {
     stageRef.current?.setXrayMode(isXray);
@@ -146,11 +180,19 @@ export function App() {
     stageRef.current?.setShowArrows(showArrows);
   }, [showArrows]);
 
+  useEffect(() => {
+    stageRef.current?.setShowAnatomyPins(showLatin);
+  }, [showLatin]);
+
   const isPropDegraded = currentExercise.prop === "pullup_bar" && Boolean(pullupBarError);
 
   useEffect(() => {
     stageRef.current?.setPlaying(isPlaying && !isPropDegraded);
   }, [isPlaying, isPropDegraded]);
+
+  useEffect(() => {
+    stageRef.current?.setSpeed(speed);
+  }, [speed]);
 
   const handleRetryPullupBar = async () => {
     if (!stageRef.current || retryingProp) return;
@@ -162,9 +204,20 @@ export function App() {
     }
   };
 
-  useEffect(() => {
-    stageRef.current?.setSpeed(speed);
-  }, [speed]);
+  const toggleFocusMuscles = (key: string, ids: string[]) => {
+    if (focusedKey === key) {
+      setFocusedKey(null);
+      stageRef.current?.setFocusedMuscles(null);
+    } else {
+      setFocusedKey(key);
+      stageRef.current?.setFocusedMuscles(ids);
+    }
+  };
+
+  const clearFocusMuscles = () => {
+    setFocusedKey(null);
+    stageRef.current?.setFocusedMuscles(null);
+  };
 
   const toggleGoal = (g: GoalId) => {
     setSelectedGoals((prev) => {
@@ -194,12 +247,15 @@ export function App() {
   };
 
   const equipCardInfo = focusedEquipInfo ? EQUIPMENT_GUIDES[focusedEquipInfo] : null;
-  const roleLabelMap = {
+  const roleLabelMap: Record<MuscleRole, string> = {
     drive: ui.roleDrive,
     assist: ui.roleAssist,
     hold: ui.roleHold,
+    minor: ui.roleMinor,
     stretch: ui.roleStretch,
   };
+
+  const isStaticPose = currentExercise.motion.kind === "static_pose";
 
   return (
     <div className="app-shell">
@@ -388,8 +444,13 @@ export function App() {
                 >
                   <div className="ex-head">
                     <span className="ex-title">{ex.name[lang]}</span>
-                    <span className="ex-equip">
-                      {EQUIPMENT_GUIDES[ex.equipment].name[lang]}
+                    <span className="ex-badges">
+                      <span className={`cat-badge cat-${ex.category}`}>
+                        {ui[CATEGORY_LABEL_KEY[ex.category]]}
+                      </span>
+                      <span className="ex-equip">
+                        {EQUIPMENT_GUIDES[ex.equipment].name[lang]}
+                      </span>
                     </span>
                   </div>
                   <div className="ex-meta">
@@ -406,6 +467,74 @@ export function App() {
           <div className="viewport-host">
             <div className="three-canvas-mount" ref={stageMountRef} />
 
+            {/* True 3D Anatomy Callout Pins Layer (visible when "解剖术语" is active) */}
+            {showLatin && calloutPins.length > 0 && (() => {
+              const pinW = (stageMountRef.current?.clientWidth ?? 600) <= 480 ? 116 : 146;
+              return (
+              <div className="callout-overlay" aria-label="3D Anatomy Labels">
+                <svg className="callout-svg" aria-hidden="true">
+                  {calloutPins.map((pin) => {
+                    const isPinFocused = focusedKey === `group:${pin.key}`;
+                    const lineEndX = pin.side === "left" ? pin.labelX + pinW : pin.labelX - pinW;
+                    return (
+                      <g key={pin.key} className={`callout-group role-${pin.role}`}>
+                        <line
+                          x1={pin.anchorX}
+                          y1={pin.anchorY}
+                          x2={lineEndX}
+                          y2={pin.labelY}
+                          className={`callout-line ${isPinFocused ? "focused" : ""}`}
+                        />
+                        <circle
+                          cx={pin.anchorX}
+                          cy={pin.anchorY}
+                          r={isPinFocused ? 4.5 : 3.5}
+                          className={`callout-dot role-${pin.role}`}
+                        />
+                      </g>
+                    );
+                  })}
+                </svg>
+
+                {calloutPins.map((pin) => {
+                  const isPinFocused = focusedKey === `group:${pin.key}`;
+                  const metricText =
+                    heatViewMode === "stretch"
+                      ? pin.stretchRatio !== null
+                        ? `${pin.stretchRatio.toFixed(2)}×`
+                        : ui.noStretchData
+                      : pin.effort !== null
+                        ? `${pin.effort}%`
+                        : pin.stretchRatio !== null
+                          ? `${pin.stretchRatio.toFixed(2)}×`
+                          : "";
+                  return (
+                    <button
+                      key={pin.key}
+                      type="button"
+                      className={`callout-pin side-${pin.side} role-${pin.role} ${
+                        isPinFocused ? "focused" : ""
+                      }`}
+                      style={{
+                        width: `${pinW}px`,
+                        top: `${pin.labelY}px`,
+                        left: pin.side === "left" ? `${pin.labelX}px` : "auto",
+                        right: pin.side === "right" ? "12px" : "auto",
+                      }}
+                      onClick={() => toggleFocusMuscles(`group:${pin.key}`, pin.muscleIds)}
+                    >
+                      <span className="callout-anatomy">{pin.anatomy}</span>
+                      <span className="callout-sub">
+                        <span>{pin.plain[lang].split("（")[0]}</span>
+                        {metricText && <strong className="callout-val">{metricText}</strong>}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              );
+            })()}
+
             {loading && <div className="loading-overlay">{ui.loadingModel}</div>}
             {loadError && (
               <div className="loading-overlay loading-error">
@@ -415,31 +544,54 @@ export function App() {
 
             <div className="stage-top-stack">
               <div className="stage-top-bar">
-                <div className="segmented">
-                  <button
-                    type="button"
-                    className={`seg-btn correct ${!isMistake ? "active" : ""}`}
-                    onClick={() => setIsMistake(false)}
-                  >
-                    {ui.correctBtn}
-                  </button>
-                  <button
-                    type="button"
-                    className={`seg-btn mistake ${isMistake ? "active" : ""}`}
-                    onClick={() => setIsMistake(true)}
-                  >
-                    {ui.mistakeBtn}
-                  </button>
+                <div className="stage-left-controls">
+                  <div className="segmented">
+                    <button
+                      type="button"
+                      className={`seg-btn correct ${!isMistake ? "active" : ""}`}
+                      onClick={() => setIsMistake(false)}
+                    >
+                      {ui.correctBtn}
+                    </button>
+                    <button
+                      type="button"
+                      className={`seg-btn mistake ${isMistake ? "active" : ""}`}
+                      disabled={currentExercise.motion.mistakes.length === 0}
+                      onClick={() => setIsMistake(true)}
+                    >
+                      {ui.mistakeBtn}
+                    </button>
+                  </div>
+
+                  <div className="segmented view-mode-seg">
+                    <button
+                      type="button"
+                      className={`seg-btn effort ${heatViewMode === "effort" ? "active" : ""}`}
+                      disabled={currentExercise.effortSource === "unavailable"}
+                      onClick={() => setHeatViewMode("effort")}
+                    >
+                      {ui.viewEffortBtn}
+                    </button>
+                    <button
+                      type="button"
+                      className={`seg-btn stretch ${heatViewMode === "stretch" ? "active" : ""}`}
+                      onClick={() => setHeatViewMode("stretch")}
+                    >
+                      {ui.viewStretchBtn}
+                    </button>
+                  </div>
                 </div>
 
                 <div className="stage-tools">
-                  <button
-                    type="button"
-                    className={`tool-btn ${showArrows ? "active" : ""}`}
-                    onClick={() => setShowArrows((v) => !v)}
-                  >
-                    {ui.arrowsBtn}
-                  </button>
+                  {currentExercise.category !== "stretch" && (
+                    <button
+                      type="button"
+                      className={`tool-btn ${showArrows ? "active" : ""}`}
+                      onClick={() => setShowArrows((v) => !v)}
+                    >
+                      {ui.arrowsBtn}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={`tool-btn ${isXray ? "active" : ""}`}
@@ -464,8 +616,30 @@ export function App() {
                 </div>
               </div>
 
-              {isMistake && (
-                <div className="mistake-banner">{currentExercise.mistakeSummary[lang]}</div>
+              {isMistake && activeMistake && (
+                <div className="mistake-panel">
+                  <div className="mistake-chips" role="tablist" aria-label={ui.mistakeBtn}>
+                    {currentExercise.motion.mistakes.map((mv, idx) => (
+                      <button
+                        key={mv.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={activeMistakeIdx === idx}
+                        className={`mistake-chip ${activeMistakeIdx === idx ? "active" : ""}`}
+                        onClick={() => setActiveMistakeIdx(idx)}
+                      >
+                        {idx + 1}. {mv.label[lang]}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="mistake-banner">
+                    <div className="mistake-summary-line">{activeMistake.summary[lang]}</div>
+                    <div className="mistake-cue-line">
+                      <strong>{ui.mistakeCuePrefix}</strong>
+                      {activeMistake.cue[lang]}
+                    </div>
+                  </div>
+                </div>
               )}
             </div>
 
@@ -519,22 +693,27 @@ export function App() {
             <div className="stage-bottom-bar">
               <div className="legend-group">
                 <div className="heat-legend">
-                  <span>
-                    <i className="dot" style={{ background: "var(--muscle-drive)" }} />
-                    {ui.legDrive}
-                  </span>
-                  <span>
-                    <i className="dot" style={{ background: "var(--muscle-assist)" }} />
-                    {ui.legAssist}
-                  </span>
-                  <span>
-                    <i className="dot" style={{ background: "var(--muscle-hold)" }} />
-                    {ui.legHold}
-                  </span>
-                  <span>
-                    <i className="dot" style={{ background: "var(--muscle-stretch)" }} />
-                    {ui.legStretch}
-                  </span>
+                  {heatViewMode === "stretch" ? (
+                    <span>
+                      <i className="dot" style={{ background: "var(--muscle-stretch)" }} />
+                      {ui.legStretch}
+                    </span>
+                  ) : (
+                    <>
+                      <span>
+                        <i className="dot" style={{ background: "var(--muscle-drive)" }} />
+                        {ui.legDrive}
+                      </span>
+                      <span>
+                        <i className="dot" style={{ background: "var(--muscle-assist)" }} />
+                        {ui.legAssistHold}
+                      </span>
+                      <span>
+                        <i className="dot" style={{ background: "var(--muscle-minor)" }} />
+                        {ui.legMinor}
+                      </span>
+                    </>
+                  )}
                 </div>
                 <span className="gesture-hint">{ui.gestureHint}</span>
               </div>
@@ -565,49 +744,66 @@ export function App() {
           </div>
 
           <div className="player-bar">
-            <button
-              type="button"
-              className="play-btn"
-              onClick={() => setIsPlaying((p) => !p)}
-              aria-label={isPlaying ? "Pause" : "Play"}
-            >
-              {isPlaying ? (
-                <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor">
-                  <rect x="3" y="2.5" width="3.5" height="11" rx="1" />
-                  <rect x="9.5" y="2.5" width="3.5" height="11" rx="1" />
-                </svg>
-              ) : (
-                <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor">
-                  <path d="M4 2.5l9.5 5.5L4 13.5V2.5z" />
-                </svg>
-              )}
-            </button>
-
-            <div className="phases">
-              {currentExercise.breathPhases.map((bp, idx) => (
+            {isStaticPose ? (
+              <div className="static-player-row">
+                <span className="static-badge">
+                  {currentExercise.category === "stretch" ? ui.stretchPoseNote : ui.staticHoldNote}
+                </span>
+                <div className="static-steps">
+                  {currentExercise.breathPhases.map((bp) => (
+                    <span key={bp.en} className="static-step-pill">
+                      {bp[lang]}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <>
                 <button
-                  key={bp.en}
                   type="button"
-                  className={`phase-btn ${phaseIdx === idx ? "active" : ""}`}
-                  onClick={() => stageRef.current?.seekToPhase(idx)}
+                  className="play-btn"
+                  onClick={() => setIsPlaying((p) => !p)}
+                  aria-label={isPlaying ? "Pause" : "Play"}
                 >
-                  {bp[lang]}
+                  {isPlaying ? (
+                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor">
+                      <rect x="3" y="2.5" width="3.5" height="11" rx="1" />
+                      <rect x="9.5" y="2.5" width="3.5" height="11" rx="1" />
+                    </svg>
+                  ) : (
+                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor">
+                      <path d="M4 2.5l9.5 5.5L4 13.5V2.5z" />
+                    </svg>
+                  )}
                 </button>
-              ))}
-            </div>
 
-            <div className="speed-group">
-              {[0.5, 1.0, 1.5].map((sp) => (
-                <button
-                  key={sp}
-                  type="button"
-                  className={`speed-btn ${speed === sp ? "active" : ""}`}
-                  onClick={() => setSpeed(sp)}
-                >
-                  {sp}x
-                </button>
-              ))}
-            </div>
+                <div className="phases">
+                  {currentExercise.breathPhases.map((bp, idx) => (
+                    <button
+                      key={bp.en}
+                      type="button"
+                      className={`phase-btn ${phaseIdx === idx ? "active" : ""}`}
+                      onClick={() => stageRef.current?.seekToPhase(idx)}
+                    >
+                      {bp[lang]}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="speed-group">
+                  {[0.5, 1.0, 1.5].map((sp) => (
+                    <button
+                      key={sp}
+                      type="button"
+                      className={`speed-btn ${speed === sp ? "active" : ""}`}
+                      onClick={() => setSpeed(sp)}
+                    >
+                      {sp}x
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         </section>
 
@@ -631,26 +827,71 @@ export function App() {
                 <div className="sore-label">{ui.soreGoodLabel}</div>
                 <div>{currentExercise.soreGood[lang]}</div>
               </div>
-              <button
-                type="button"
-                className="sore-box bad"
-                onClick={() => setIsMistake(true)}
-              >
-                <div className="sore-label">{ui.soreBadLabel}</div>
-                <div>{currentExercise.soreBad[lang]}</div>
-              </button>
+              <div className="sore-box bad">
+                <button
+                  type="button"
+                  className="sore-bad-main"
+                  onClick={() => {
+                    setActiveMistakeIdx(0);
+                    setIsMistake(true);
+                  }}
+                >
+                  <div className="sore-label">{ui.soreBadLabel}</div>
+                  <div>{currentExercise.soreBad[lang]}</div>
+                </button>
+                {currentExercise.motion.mistakes.length > 0 && (
+                  <div className="sore-mistake-links">
+                    {currentExercise.motion.mistakes.map((mv, idx) => (
+                      <button
+                        key={mv.id}
+                        type="button"
+                        className={`sore-mistake-chip ${
+                          isMistake && activeMistakeIdx === idx ? "active" : ""
+                        }`}
+                        onClick={() => {
+                          setActiveMistakeIdx(idx);
+                          setIsMistake(true);
+                        }}
+                      >
+                        {mv.label[lang]}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
           <div className="panel-block">
-            <div className="block-title">{ui.muscleTitle}</div>
+            <div className="block-title-row">
+              <span className="block-title">{ui.muscleTitle}</span>
+              {focusedKey && (
+                <button type="button" className="reset-link" onClick={clearFocusMuscles}>
+                  {ui.clearFocusBtn}
+                </button>
+              )}
+            </div>
+
             <div className="muscle-list">
               {currentExercise.muscles.map((m) => {
                 const metric = liveMetrics[m.anatomy];
                 const eff = metric?.effort ?? null;
                 const ratio = metric?.stretchRatio ?? null;
+                const itemKey = `group:${m.anatomy}`;
+                const isFocused = focusedKey === itemKey;
+                const barWidth =
+                  eff !== null
+                    ? eff
+                    : ratio !== null && ratio > 1.0
+                      ? Math.min(100, Math.round(((ratio - 1.0) / 0.35) * 100))
+                      : 0;
                 return (
-                  <div key={m.anatomy} className="muscle-item">
+                  <button
+                    key={m.anatomy}
+                    type="button"
+                    className={`muscle-item interactive ${isFocused ? "focused" : ""}`}
+                    onClick={() => toggleFocusMuscles(itemKey, m.ids)}
+                  >
                     <div className="muscle-row">
                       <div className="muscle-info">
                         <div className="muscle-plain">{m.plain[lang]}</div>
@@ -664,7 +905,7 @@ export function App() {
                       <div className="metric-bar-track">
                         <div
                           className={`metric-bar-fill role-${m.role}`}
-                          style={{ width: `${eff !== null ? eff : 0}%` }}
+                          style={{ width: `${barWidth}%` }}
                         />
                       </div>
                       <span className="metric-val">
@@ -675,10 +916,72 @@ export function App() {
                         </span>
                       </span>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
+
+            {trackedMuscles.length > 0 && (
+              <div className="expand-muscles-wrap">
+                <button
+                  type="button"
+                  className="expand-muscles-btn"
+                  onClick={() => setExpandAllMuscles((v) => !v)}
+                >
+                  <span>
+                    {expandAllMuscles
+                      ? ui.collapseAllBtn
+                      : `${ui.expandAllBtn}（${trackedMuscles.length} ${ui.muscleUnit}）`}
+                  </span>
+                  <span className="expand-caret">{expandAllMuscles ? "▲" : "▼"}</span>
+                </button>
+
+                {expandAllMuscles && (
+                  <div className="expanded-muscle-list">
+                    {trackedMuscles.map((tm) => {
+                      const rowKey = `single:${tm.id}`;
+                      const isFocused = focusedKey === rowKey;
+                      const sideBadge =
+                        tm.side === "l" ? ui.sideL : tm.side === "r" ? ui.sideR : null;
+                      return (
+                        <button
+                          key={tm.id}
+                          type="button"
+                          className={`expanded-muscle-row ${isFocused ? "focused" : ""}`}
+                          onClick={() => toggleFocusMuscles(rowKey, [tm.id])}
+                        >
+                          <div className="expanded-head">
+                            <span className="expanded-name">
+                              {sideBadge && <span className="side-badge">{sideBadge}</span>}
+                              <span>{tm.enName}</span>
+                            </span>
+                            <span className={`role-tag role-${tm.role}`}>
+                              {roleLabelMap[tm.role]}
+                            </span>
+                          </div>
+                          {showLatin && tm.latinName && (
+                            <div className="expanded-latin">{tm.latinName}</div>
+                          )}
+                          <div className="expanded-metrics">
+                            <span>
+                              {ui.effortLabel}: {tm.effort !== null ? `${tm.effort}%` : ui.noData}
+                            </span>
+                            <span className={tm.isStretched ? "stretch-active" : "stretch-muted"}>
+                              {ui.stretchLabel}:{" "}
+                              {tm.stretchRatio !== null
+                                ? `${tm.stretchRatio.toFixed(2)}×`
+                                : ui.noStretchData}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="estimate-note">{ui.locateHint}</div>
             <div className="estimate-note">{ui.modelEstimateNote}</div>
           </div>
 

@@ -5,24 +5,37 @@ export type LocalizedText = Record<LangCode, string>;
 export type EquipmentId =
   | "bodyweight"
   | "dumbbell"
+  | "barbell"
   | "power_twister"
   | "pullup_bar"
   | "gym";
 
+export type DumbbellGripType = "single_hand" | "dual_hand" | "two_hand_single";
+
 export type GoalId = "fat_loss" | "grip" | "pull" | "posture" | "beginner";
 
-export type MuscleRole = "drive" | "assist" | "hold" | "stretch";
+export type MuscleRole = "drive" | "assist" | "hold" | "minor" | "stretch";
+
+export type HeatViewMode = "effort" | "stretch";
+
+export type ExerciseCategory = "dynamic" | "static_hold" | "stretch";
 
 export type CameraPresetId = "front" | "hero45" | "side" | "back";
 
-export type EffortSource = "upstream_clip" | "hybrid_estimate" | "unavailable";
+export type EffortSource =
+  | "upstream_clip"
+  | "upstream_pose_use"
+  | "hybrid_estimate"
+  | "unavailable";
 
 export type PropType =
   | "none"
   | "goblet_dumbbell"
   | "dumbbell"
   | "power_twister"
-  | "pullup_bar";
+  | "pullup_bar"
+  | "wall"
+  | "doorway";
 
 /** Map of jointName -> { dofName -> degrees } matching human-muscle-rig.json */
 export type JointAnglesMap = Record<string, Record<string, number>>;
@@ -35,6 +48,16 @@ export interface MuscleItem {
   anatomy: string;
 }
 
+export interface MistakeVariant {
+  id: string;
+  label: LocalizedText;
+  summary: LocalizedText;
+  cue: LocalizedText;
+  /** Additive joint offsets when demonstrating this common mistake */
+  offsets: JointAnglesMap;
+  riskJoints: string[];
+}
+
 export type ExerciseMotionSpec =
   | {
       kind: "clip";
@@ -44,9 +67,7 @@ export type ExerciseMotionSpec =
        * the baked clip's upper-limb rotations, e.g. for Goblet Squat two-hand hold.
        */
       armOverride?: JointAnglesMap;
-      /** Optional additive joint offsets when showing common mistake mode */
-      mistakeOffsets: JointAnglesMap;
-      mistakeRiskJoints: string[];
+      mistakes: MistakeVariant[];
       durationSec?: number;
     }
   | {
@@ -54,17 +75,22 @@ export type ExerciseMotionSpec =
       startPose: string;
       peakPose: string;
       durationSec: number;
-      /** Optional explicit target angles replacing arm/specified joints */
       armOverride?: JointAnglesMap;
-      mistakeOffsets: JointAnglesMap;
-      mistakeRiskJoints: string[];
+      mistakes: MistakeVariant[];
+    }
+  | {
+      kind: "static_pose";
+      poseName: string;
+      mistakes: MistakeVariant[];
     };
 
 export interface ExerciseSpec {
   id: string;
   name: LocalizedText;
+  category: ExerciseCategory;
   venue: "home" | "gym" | "both";
   equipment: EquipmentId;
+  dumbbellGrip?: DumbbellGripType;
   level: LocalizedText;
   goals: GoalId[];
   defaultCamera: CameraPresetId;
@@ -84,10 +110,10 @@ export interface ExerciseSpec {
   regressionTip: LocalizedText;
   soreGood: LocalizedText;
   soreBad: LocalizedText;
-  mistakeSummary: LocalizedText;
   safetyTip: LocalizedText;
   authorityRef: string;
   breathPhases: [LocalizedText, LocalizedText, LocalizedText, LocalizedText];
+  /** Default 5-6 core plain-language muscle groups shown in the right panel */
   muscles: MuscleItem[];
   keywords: string;
   motion: ExerciseMotionSpec;
@@ -120,4 +146,32 @@ export interface LiveMuscleMetric {
   /** Max live stretch ratio across bilateral IDs, or null if no attachments */
   stretchRatio: number | null;
   isStretched: boolean;
+}
+
+export interface TrackedMuscleDetail {
+  id: string;
+  base: string;
+  side: "l" | "r" | null;
+  enName: string;
+  latinName: string;
+  role: MuscleRole;
+  upstreamRole: "drive" | "assist" | "hold" | "stretch";
+  effort: number | null;
+  stretchRatio: number | null;
+  isStretched: boolean;
+}
+
+export interface AnatomyCalloutPin {
+  key: string;
+  muscleIds: string[];
+  plain: LocalizedText;
+  anatomy: string;
+  role: MuscleRole;
+  effort: number | null;
+  stretchRatio: number | null;
+  anchorX: number;
+  anchorY: number;
+  labelX: number;
+  labelY: number;
+  side: "left" | "right";
 }

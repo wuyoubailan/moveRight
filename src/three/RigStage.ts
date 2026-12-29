@@ -3,22 +3,30 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "meshoptimizer/meshopt_decoder.module.js";
 import type {
+  AnatomyCalloutPin,
   CameraPresetId,
   ExerciseSpec,
+  HeatViewMode,
   JointAnglesMap,
   LiveMuscleMetric,
+  MistakeVariant,
   MuscleRole,
   PickedStructureInfo,
+  TrackedMuscleDetail,
 } from "../types/exercise";
 import {
   computeMusclePathLength,
   computeStretchNorm,
+  mixSrgbInLinearSpace,
+  NEUTRAL_MUSCLE_RGB,
   resolveClipEffortMap,
   resolveClipUseRoles,
+  ROLE_PALETTE_RGB,
   sampleEffortCurve,
   type HMRAttachment,
   type HMRClipUse,
   type JointWorldPose,
+  type ResolvedUseRole,
 } from "./muscleMetrics";
 
 interface HMRPalette {
@@ -40,6 +48,7 @@ interface HMRLayer {
 interface HMRStructure {
   id: string;
   base?: string;
+  side?: "l" | "r";
   cell: number;
   layer: string;
   group?: string;
@@ -65,11 +74,28 @@ interface HMRJoint {
 interface HMRPose {
   rotations: Record<string, [number, number, number, number]>;
   rootTranslation: [number, number, number];
+  setup?: string;
+  use?: HMRClipUse;
 }
 
 interface HMRAnchor {
-  joint: string;
-  offset: [number, number, number];
+  joint?: string;
+  offset?: [number, number, number];
+  region?: string[];
+}
+
+interface HMRSetupProp {
+  id: string;
+  kind: "box" | "cylinder";
+  at: [number, number, number];
+  size?: [number, number, number];
+  axis?: "x" | "y" | "z";
+  radius?: number;
+  length?: number;
+}
+
+interface HMRSetup {
+  props: HMRSetupProp[];
 }
 
 interface HMRClipMeta {
@@ -89,6 +115,7 @@ interface HMRMeta {
   poses: Record<string, HMRPose>;
   clips: HMRClipMeta[];
   anchors: Record<string, HMRAnchor>;
+  setups?: Record<string, HMRSetup>;
   stretch?: { threshold: number; full: number };
 }
 
@@ -105,13 +132,6 @@ interface ClipTrackBinding {
   prop: "position" | "quaternion";
   interpolant: THREE.Interpolant;
 }
-
-const ROLE_RGB: Record<MuscleRole, [number, number, number]> = {
-  drive: [229, 72, 77],
-  assist: [229, 148, 0],
-  hold: [20, 184, 166],
-  stretch: [78, 152, 248],
-};
 
 // Bones that belong to the upper-limb & shoulder skinning chain, cleared cleanly before applying armOverride
 const ARM_CHAIN_PREFIXES = [
@@ -134,6 +154,14 @@ const ARM_CHAIN_PREFIXES = [
   "trapezius_",
 ] as const;
 
+const ROLE_ORDER: Record<MuscleRole, number> = {
+  drive: 0,
+  assist: 1,
+  hold: 2,
+  minor: 3,
+  stretch: 4,
+};
+
 const ASSET_BASE = "/assets/human-muscle-rig/";
 const DEG2RAD = Math.PI / 180;
 
@@ -141,6 +169,8 @@ export interface StageCallbacks {
   onPhaseChange?: (phaseIndex: number, progress: number) => void;
   onStructureHover?: (info: PickedStructureInfo | null) => void;
   onMetricsUpdate?: (metricsByAnatomy: Record<string, LiveMuscleMetric>) => void;
+  onTrackedMusclesUpdate?: (muscles: TrackedMuscleDetail[]) => void;
+  onCalloutPinsUpdate?: (pins: AnatomyCalloutPin[]) => void;
   onPropStatusChange?: (prop: "pullup_bar", status: "loaded" | "error", message?: string) => void;
   onLoaded?: () => void;
   onError?: (msg: string) => void;
@@ -188,7 +218,7 @@ export class RigStage {
 
   // Per-exercise real effort & stretch state
   private activeEffortCurves = new Map<string, number[]>();
-  private activeUseRoles = new Map<string, { role: MuscleRole; weight: number }>();
+  private activeUseRoles = new Map<string, ResolvedUseRole>();
   private declaredRoleById = new Map<string, MuscleRole>();
   private liveEffortById = new Map<string, number>();
   private liveStretchRatioById = new Map<string, number>();
@@ -198,6 +228,8 @@ export class RigStage {
   private gltfLoader: GLTFLoader | null = null;
   private pullupBarObj: THREE.Object3D | null = null;
   private gobletDumbbell: THREE.Group;
+  private wallProp: THREE.Group | null = null;
+  private doorwayProp: THREE.Group | null = null;
   private forceArrows: THREE.ArrowHelper[] = [];
   private riskMarkers: THREE.Mesh[] = [];
 
@@ -212,14 +244,19 @@ export class RigStage {
   // Runtime state
   private currentExercise: ExerciseSpec | null = null;
   private isMistake = false;
+  private activeMistakeIndex = 0;
   private isXray = false;
   private showArrows = true;
+  private heatViewMode: HeatViewMode = "effort";
+  private showAnatomyPins = false;
+  private focusedMuscleIds = new Set<string>();
   private isPlaying = true;
   private playbackSpeed = 1.0;
   private progress = 0;
   private lastReportedPhase = -1;
   private lastPalettePaintMs = 0;
   private lastMetricsEmitMs = 0;
+  private lastPinsEmitMs = 0;
 
   // Camera transition
   private camTargetPos: THREE.Vector3 | null = null;
@@ -282,7 +319,7 @@ export class RigStage {
 
     this.setupLightingAndFloor();
 
-    // Single vertical Goblet Dumbbell prop (cradled by both palms at its top plate)
+    // Single vertical Goblet Dumbbell prop (rebuilt to Dan John vertical palm-cupped standard in M2-03)
     this.gobletDumbbell = this.createGobletDumbbellProp();
     this.gobletDumbbell.visible = false;
     this.scene.add(this.gobletDumbbell);
@@ -329,6 +366,7 @@ export class RigStage {
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(container);
+    (container as HTMLElement & { __rigStage?: RigStage }).__rigStage = this;
   }
 
   private setupLightingAndFloor() {
@@ -372,14 +410,6 @@ export class RigStage {
     this.scene.add(ring);
   }
 
-  /**
-   * Build ONE vertical goblet dumbbell whose local origin (0, 0, 0) is the
-   * two-hand cradle point between palm_l & palm_r, calibrated with 0.000 mm penetration
-   * and 1.17 mm symmetric left/right palm contact across all 24 squat frames:
-   * - Top head: y in [+0.012, +0.056] (+ bevel cap to +0.064), circumradius 0.063 m
-   * - Vertical handle shaft: y in [-0.138, +0.012], radius 0.014 m
-   * - Bottom head: y in [-0.182, -0.138] (+ bevel cap to -0.190), circumradius 0.063 m
-   */
   private createGobletDumbbellProp(): THREE.Group {
     const g = new THREE.Group();
     const steelMat = new THREE.MeshStandardMaterial({
@@ -398,12 +428,10 @@ export class RigStage {
       roughness: 0.48,
     });
 
-    // Vertical shaft along Y
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.15, 16), steelMat);
     shaft.position.y = -0.063;
     g.add(shaft);
 
-    // Top weight head (6-sided hex prism cradled symmetrically by both palms)
     const topMain = new THREE.Mesh(new THREE.CylinderGeometry(0.063, 0.063, 0.044, 6), plateMat);
     topMain.position.y = 0.034;
     g.add(topMain);
@@ -412,7 +440,6 @@ export class RigStage {
     topCap.position.y = 0.06;
     g.add(topCap);
 
-    // Bottom weight head
     const botMain = new THREE.Mesh(new THREE.CylinderGeometry(0.063, 0.063, 0.044, 6), plateMat);
     botMain.position.y = -0.16;
     g.add(botMain);
@@ -422,6 +449,42 @@ export class RigStage {
     g.add(botCap);
 
     return g;
+  }
+
+  /**
+   * Build exact upstream architectural setup geometry (e.g. `wall`, `doorway`) directly from
+   * `human-muscle-rig.json` setups[] coordinates so pose hold planes match to 0.0 mm.
+   */
+  static buildSetupGroup(setup: HMRSetup | undefined): THREE.Group | null {
+    if (!setup?.props?.length) return null;
+    const group = new THREE.Group();
+    const fillMat = new THREE.MeshStandardMaterial({
+      color: 0x263143,
+      roughness: 0.85,
+      metalness: 0.05,
+      transparent: true,
+      opacity: 0.36,
+      depthWrite: false,
+    });
+    const edgeMat = new THREE.LineBasicMaterial({
+      color: 0x64748b,
+      transparent: true,
+      opacity: 0.65,
+    });
+
+    for (const p of setup.props) {
+      if (p.kind === "box" && p.size) {
+        const geo = new THREE.BoxGeometry(p.size[0], p.size[1], p.size[2]);
+        const mesh = new THREE.Mesh(geo, fillMat);
+        mesh.name = p.id;
+        mesh.position.set(p.at[0], p.at[1], p.at[2]);
+        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat);
+        mesh.add(edges);
+        group.add(mesh);
+      }
+    }
+    group.visible = false;
+    return group;
   }
 
   async init(): Promise<void> {
@@ -452,16 +515,24 @@ export class RigStage {
         this.clipMetaMap.set(c.name, c);
       }
 
+      // Build exact architectural setups (wall & doorway) from upstream coordinates
+      this.wallProp = RigStage.buildSetupGroup(meta.setups?.wall);
+      if (this.wallProp) this.scene.add(this.wallProp);
+      this.doorwayProp = RigStage.buildSetupGroup(meta.setups?.doorway);
+      if (this.doorwayProp) this.scene.add(this.doorwayProp);
+
       const layerColor = new Map<string, [number, number, number]>(
         meta.layers.map((l) => [l.id, l.defaultColor])
       );
       for (const s of meta.structures) {
         this.structureById.set(s.id, s);
         this.structureByCell.set(s.cell, s);
-        this.defaultColorById.set(
-          s.id,
-          s.defaultColor ?? layerColor.get(s.layer) ?? [150, 152, 158]
-        );
+        // Use SPEC §5.2 neutral muscle base (#A6ABB3) for muscles; keep bone/connective layer colors
+        const baseColor: [number, number, number] =
+          s.layer === "muscles"
+            ? [...NEUTRAL_MUSCLE_RGB]
+            : (s.defaultColor ?? layerColor.get(s.layer) ?? [...NEUTRAL_MUSCLE_RGB]);
+        this.defaultColorById.set(s.id, baseColor);
         if (
           s.layer === "muscles" &&
           s.group !== "chewing_muscles" &&
@@ -618,6 +689,7 @@ export class RigStage {
       this.evaluateMuscleMetrics();
       this.paintPalette();
       this.emitMuscleMetrics();
+      this.emitCalloutPins();
       this.setCameraPreset(this.currentPreset, false);
     }
     return ok;
@@ -635,9 +707,18 @@ export class RigStage {
     }
   }
 
+  private getActiveMistake(): MistakeVariant | null {
+    const list = this.currentExercise?.motion.mistakes;
+    if (!list || list.length === 0) return null;
+    const idx = Math.max(0, Math.min(list.length - 1, this.activeMistakeIndex));
+    return list[idx];
+  }
+
   setExercise(ex: ExerciseSpec, resetCamera = true) {
     this.currentExercise = ex;
     this.progress = 0;
+    this.activeMistakeIndex = 0;
+    this.focusedMuscleIds.clear();
     this.lastReportedPhase = -1;
 
     // 1. Resolve declared teaching roles
@@ -648,18 +729,21 @@ export class RigStage {
       }
     }
 
-    // 2. Resolve true upstream per-muscle effort curves & compiled use roles
-    const effortClipName = ex.effortClipName ?? (ex.motion.kind === "clip" ? ex.motion.clipName : undefined);
+    // 2. Resolve upstream per-muscle effort curves & compiled use roles (clip or static pose)
+    const effortClipName =
+      ex.effortClipName ?? (ex.motion.kind === "clip" ? ex.motion.clipName : undefined);
     const motionClip = effortClipName ? this.motionData?.clips[effortClipName] : undefined;
     const clipMeta = effortClipName ? this.clipMetaMap.get(effortClipName) : undefined;
+    const staticPoseMeta =
+      ex.motion.kind === "static_pose" ? this.meta?.poses[ex.motion.poseName] : undefined;
 
     this.activeEffortCurves = resolveClipEffortMap(
       motionClip?.effort,
       this.meta?.structures ?? []
     );
-    this.activeUseRoles = resolveClipUseRoles(clipMeta?.use);
+    this.activeUseRoles = resolveClipUseRoles(clipMeta?.use ?? staticPoseMeta?.use);
 
-    // 3. Bind stateless KeyframeTrack interpolants (avoids AnimationMixer PropertyMixer dirty-cache bugs)
+    // 3. Bind stateless KeyframeTrack interpolants
     this.activeClip = null;
     this.activeBindings = [];
     this.resetBonesToRest();
@@ -694,8 +778,14 @@ export class RigStage {
       this.pullupBarObj.visible = ex.prop === "pullup_bar";
     }
     this.gobletDumbbell.visible = ex.prop === "goblet_dumbbell";
+    if (this.wallProp) {
+      this.wallProp.visible = ex.prop === "wall";
+    }
+    if (this.doorwayProp) {
+      this.doorwayProp.visible = ex.prop === "doorway";
+    }
 
-    // 5. Compute full-cycle world bounding box (body + active equipment) for auto-framing
+    // 5. Compute full-cycle world bounding box (body + active equipment across correct & all mistakes)
     this.computeCycleBounds();
 
     // Restore start frame
@@ -711,51 +801,76 @@ export class RigStage {
       this.userMovedCamera = false;
       this.setCameraPreset(ex.defaultCamera, true);
     }
+    this.emitCalloutPins();
+    this.syncTelemetryAttr();
   }
 
   /**
-   * Sample the full motion cycle (12 frames × both Correct & Mistake modes) using actual
-   * posed skinned mesh vertices + active equipment props so neither correct nor mistake
-   * poses ever clip in desktop, mobile, or ultra-narrow viewports.
+   * Sample the full motion cycle (Correct + ALL mistake variants) using actual posed skinned
+   * mesh vertices + active equipment props so neither correct nor any mistake clips in any viewport.
    */
   private computeCycleBounds() {
     if (!this.rigScene || !this.currentExercise) return;
     const savedProgress = this.progress;
     const savedMistake = this.isMistake;
+    const savedMistakeIdx = this.activeMistakeIndex;
 
     const unionBox = new THREE.Box3();
-    const samples = 12;
-    const modes: boolean[] = [false, true];
+    const isStatic = this.currentExercise.motion.kind === "static_pose";
+    const samples = isStatic ? 1 : 12;
+    const mistakeCount = this.currentExercise.motion.mistakes.length;
     const vert = new THREE.Vector3();
 
-    for (const mode of modes) {
-      this.isMistake = mode;
-      for (let i = 0; i < samples; i++) {
-        this.progress = i / (samples - 1);
-        this.applyCurrentFramePose();
-
-        // Sample actual posed skinned mesh vertices (stride 8 + 2.5cm safety envelope)
-        for (const sm of this.solidMeshes) {
-          sm.skeleton.update();
-          const posAttr = sm.geometry.attributes.position;
-          const count = posAttr.count;
-          for (let vi = 0; vi < count; vi += 8) {
-            vert.fromBufferAttribute(posAttr, vi);
-            sm.applyBoneTransform(vi, vert);
-            vert.applyMatrix4(sm.matrixWorld);
-            unionBox.expandByPoint(vert);
-          }
+    const sampleCurrent = () => {
+      this.applyCurrentFramePose();
+      for (const sm of this.solidMeshes) {
+        sm.skeleton.update();
+        const posAttr = sm.geometry.attributes.position;
+        const count = posAttr.count;
+        for (let vi = 0; vi < count; vi += 8) {
+          vert.fromBufferAttribute(posAttr, vi);
+          sm.applyBoneTransform(vi, vert);
+          vert.applyMatrix4(sm.matrixWorld);
+          unionBox.expandByPoint(vert);
         }
+      }
+      if (this.gobletDumbbell.visible) {
+        this.gobletDumbbell.updateMatrixWorld(true);
+        this.tmpBox.setFromObject(this.gobletDumbbell);
+        unionBox.union(this.tmpBox);
+      }
+      if (this.pullupBarObj && this.pullupBarObj.visible) {
+        this.pullupBarObj.updateMatrixWorld(true);
+        this.tmpBox.setFromObject(this.pullupBarObj);
+        unionBox.union(this.tmpBox);
+      }
+      if (this.wallProp && this.wallProp.visible) {
+        this.wallProp.updateMatrixWorld(true);
+        this.tmpBox.setFromObject(this.wallProp);
+        unionBox.union(this.tmpBox);
+      }
+      if (this.doorwayProp && this.doorwayProp.visible) {
+        this.doorwayProp.updateMatrixWorld(true);
+        this.tmpBox.setFromObject(this.doorwayProp);
+        unionBox.union(this.tmpBox);
+      }
+    };
 
-        if (this.gobletDumbbell.visible) {
-          this.gobletDumbbell.updateMatrixWorld(true);
-          this.tmpBox.setFromObject(this.gobletDumbbell);
-          unionBox.union(this.tmpBox);
-        }
-        if (this.pullupBarObj && this.pullupBarObj.visible) {
-          this.pullupBarObj.updateMatrixWorld(true);
-          this.tmpBox.setFromObject(this.pullupBarObj);
-          unionBox.union(this.tmpBox);
+    // Correct mode
+    this.isMistake = false;
+    for (let i = 0; i < samples; i++) {
+      this.progress = samples === 1 ? 0 : i / (samples - 1);
+      sampleCurrent();
+    }
+
+    // All mistake variants
+    if (mistakeCount > 0) {
+      this.isMistake = true;
+      for (let mi = 0; mi < mistakeCount; mi++) {
+        this.activeMistakeIndex = mi;
+        for (let i = 0; i < samples; i++) {
+          this.progress = samples === 1 ? 0 : i / (samples - 1);
+          sampleCurrent();
         }
       }
     }
@@ -767,16 +882,11 @@ export class RigStage {
     }
 
     this.isMistake = savedMistake;
+    this.activeMistakeIndex = savedMistakeIdx;
     this.progress = savedProgress;
-    // Restore live skeleton & prop transforms to the caller's exact progress & mode
     this.applyCurrentFramePose();
   }
 
-  /**
-   * Project the 8 corners of `this.cycleBounds` onto the preset camera's basis and compute
-   * the exact distance so head, feet, and equipment remain 100% visible inside actual
-   * viewport & HUD safe margins across desktop, mobile, and ultra-narrow containers.
-   */
   setCameraPreset(preset: CameraPresetId, immediate = false) {
     this.currentPreset = preset;
     this.userMovedCamera = false;
@@ -810,11 +920,9 @@ export class RigStage {
     for (let ix = 0; ix < 2; ix++) {
       for (let iy = 0; iy < 2; iy++) {
         for (let iz = 0; iz < 2; iz++) {
-          corner.set(
-            ix ? max.x : min.x,
-            iy ? max.y : min.y,
-            iz ? max.z : min.z
-          ).sub(center);
+          corner
+            .set(ix ? max.x : min.x, iy ? max.y : min.y, iz ? max.z : min.z)
+            .sub(center);
           halfW = Math.max(halfW, Math.abs(corner.dot(right)));
           halfH = Math.max(halfH, Math.abs(corner.dot(camUp)));
           halfD = Math.max(halfD, Math.abs(corner.dot(viewDir)));
@@ -832,9 +940,8 @@ export class RigStage {
     const tanHalfV = Math.tan(vFovRad * 0.5);
     const tanHalfH = tanHalfV * exactAspect;
 
-    // Reserve symmetric HUD-safe vertical fraction based on real container height (top ~56px, bottom ~68px)
-    const hudMarginPx = Math.max(60, Math.min(76, ch * 0.14));
-    const usableH = Math.max(0.5, Math.min(0.78, (ch - hudMarginPx * 2) / ch));
+    const hudMarginPx = Math.max(60, Math.min(78, ch * 0.145));
+    const usableH = Math.max(0.5, Math.min(0.76, (ch - hudMarginPx * 2) / ch));
     const usableW = cw < 320 ? 0.88 : 0.84;
 
     const distV = halfH / (tanHalfV * usableH);
@@ -855,18 +962,63 @@ export class RigStage {
       this.camTargetLook = center;
       this.camTargetPos = targetPos;
     }
+    this.syncTelemetryAttr();
   }
 
   resetView() {
     this.setCameraPreset(this.currentPreset, false);
   }
 
-  setMistakeMode(isMistake: boolean) {
+  setMistakeMode(isMistake: boolean, mistakeIndex?: number) {
     this.isMistake = isMistake;
+    if (mistakeIndex !== undefined) {
+      this.activeMistakeIndex = mistakeIndex;
+    }
     this.applyCurrentFramePose();
     this.evaluateMuscleMetrics();
     this.paintPalette();
     this.emitMuscleMetrics();
+    this.emitCalloutPins();
+    this.syncTelemetryAttr();
+  }
+
+  setMistakeVariant(index: number) {
+    this.activeMistakeIndex = Math.max(0, index);
+    if (this.isMistake) {
+      this.applyCurrentFramePose();
+      this.evaluateMuscleMetrics();
+      this.paintPalette();
+      this.emitMuscleMetrics();
+      this.emitCalloutPins();
+      this.syncTelemetryAttr();
+    }
+  }
+
+  setHeatViewMode(mode: HeatViewMode) {
+    if (this.heatViewMode === mode) return;
+    this.heatViewMode = mode;
+    this.paintPalette();
+    this.emitCalloutPins();
+    this.syncTelemetryAttr();
+  }
+
+  setShowAnatomyPins(show: boolean) {
+    this.showAnatomyPins = show;
+    if (!show) {
+      this.callbacks.onCalloutPinsUpdate?.([]);
+    } else {
+      this.emitCalloutPins();
+    }
+  }
+
+  setFocusedMuscles(ids: string[] | null) {
+    this.focusedMuscleIds.clear();
+    if (ids) {
+      for (const id of ids) this.focusedMuscleIds.add(id);
+    }
+    this.paintPalette();
+    this.emitCalloutPins();
+    this.syncTelemetryAttr();
   }
 
   setXrayMode(isXray: boolean) {
@@ -883,7 +1035,7 @@ export class RigStage {
   setShowArrows(show: boolean) {
     this.showArrows = show;
     for (const a of this.forceArrows) {
-      a.visible = show && Boolean(this.currentExercise);
+      a.visible = show && Boolean(this.currentExercise) && this.currentExercise?.category !== "stretch";
     }
   }
 
@@ -902,17 +1054,19 @@ export class RigStage {
     this.evaluateMuscleMetrics();
     this.paintPalette();
     this.emitMuscleMetrics();
+    this.emitCalloutPins();
     this.callbacks.onPhaseChange?.(phaseIndex, this.progress);
     this.lastReportedPhase = phaseIndex;
+    this.syncTelemetryAttr();
   }
 
-  /** Direct normalized seek (0..1) useful for scrubbing or frame verification */
   seekProgress(progress: number) {
     this.progress = ((progress % 1) + 1) % 1;
     this.applyCurrentFramePose();
     this.evaluateMuscleMetrics();
     this.paintPalette();
     this.emitMuscleMetrics();
+    this.emitCalloutPins();
   }
 
   private resetBonesToRest() {
@@ -959,7 +1113,6 @@ export class RigStage {
       }
     }
 
-    // Apply upstream shoulder elevation -> acromion.level coupling (-0.85)
     for (const side of ["l", "r"]) {
       const elev = combined[`shoulder_${side}`]?.elevation;
       if (elev) {
@@ -1011,11 +1164,11 @@ export class RigStage {
 
     const m = ex.motion;
     const wave = this.computeMotionWave();
+    const activeMistake = this.isMistake ? this.getActiveMistake() : null;
 
     if (m.kind === "clip" && this.activeClip && this.activeBindings.length > 0) {
       const dur = this.activeClip.duration || 1;
       const t = Math.max(0, Math.min(dur, this.progress * dur));
-      // Pure stateless pose evaluation from rest -> clip tracks -> armOverride -> mistakeOffsets
       this.resetBonesToRest();
       for (let i = 0; i < this.activeBindings.length; i++) {
         const b = this.activeBindings[i];
@@ -1027,14 +1180,13 @@ export class RigStage {
         }
       }
 
-      // Explicitly REPLACE arm chain when an exercise defines a target arm hold (e.g. Goblet Squat)
       if (m.armOverride) {
         this.clearArmChainToRest();
         this.applyJointAngles(m.armOverride, 1.0, true);
       }
 
-      if (this.isMistake) {
-        this.applyJointAngles(m.mistakeOffsets, 0.35 + 0.65 * wave, false);
+      if (activeMistake) {
+        this.applyJointAngles(activeMistake.offsets, 0.35 + 0.65 * wave, false);
       }
     } else if (m.kind === "pose_lerp") {
       const poseA = meta.poses[m.startPose] ?? meta.poses.stand;
@@ -1065,8 +1217,23 @@ export class RigStage {
         this.clearArmChainToRest();
         this.applyJointAngles(m.armOverride, 1.0, true);
       }
-      if (this.isMistake) {
-        this.applyJointAngles(m.mistakeOffsets, 0.4 + 0.6 * wave, false);
+      if (activeMistake) {
+        this.applyJointAngles(activeMistake.offsets, 0.4 + 0.6 * wave, false);
+      }
+    } else if (m.kind === "static_pose") {
+      const pose = meta.poses[m.poseName] ?? meta.poses.stand;
+      this.resetBonesToRest();
+      for (const [jn, q] of Object.entries(pose.rotations)) {
+        const bone = this.bones.get(jn);
+        if (bone) bone.quaternion.fromArray(q);
+      }
+      const root = this.bones.get("root");
+      if (root) {
+        this.tmpV1.fromArray(pose.rootTranslation);
+        root.position.copy(this.restRootPos).add(this.tmpV1);
+      }
+      if (activeMistake) {
+        this.applyJointAngles(activeMistake.offsets, 1.0, false);
       }
     }
 
@@ -1076,7 +1243,7 @@ export class RigStage {
 
   private getAnchorWorldPosition(anchorKey: string, out: THREE.Vector3): boolean {
     const anchor = this.meta?.anchors[anchorKey];
-    if (!anchor) return false;
+    if (!anchor?.joint || !anchor.offset) return false;
     const bone = this.bones.get(anchor.joint);
     if (!bone) return false;
     out.fromArray(anchor.offset).applyMatrix4(bone.matrixWorld);
@@ -1087,8 +1254,6 @@ export class RigStage {
     const ex = this.currentExercise;
     if (!ex) return;
 
-    // Single Goblet Dumbbell anchored at (palm_l + palm_r) / 2 and torso-aligned along spine_05 +Y
-    // so both palms maintain symmetric ~1.17 mm contact with 0.000 mm penetration across the entire squat
     if (ex.prop === "goblet_dumbbell") {
       const okL = this.getAnchorWorldPosition("palm_l", this.tmpV1);
       const okR = this.getAnchorWorldPosition("palm_r", this.tmpV2);
@@ -1110,17 +1275,19 @@ export class RigStage {
       }
     }
 
-    // Force direction arrows
+    // Force direction arrows (hidden on pure stretches)
     const forceVec = this.tmpV4.set(...ex.forceDir).normalize();
+    const showArrowsNow = this.showArrows && ex.category !== "stretch";
     for (let i = 0; i < this.forceArrows.length; i++) {
       const arrow = this.forceArrows[i];
       const anchorName = ex.forceAnchorJoints[i];
       const bone = anchorName ? this.bones.get(anchorName) : undefined;
-      if (this.showArrows && bone) {
+      if (showArrowsNow && bone) {
         bone.getWorldPosition(this.tmpV1);
         arrow.position.copy(this.tmpV1);
         arrow.setDirection(forceVec);
-        arrow.setLength(0.2 + 0.12 * wave, 0.07, 0.042);
+        const lenWave = ex.motion.kind === "static_pose" ? 0.55 : wave;
+        arrow.setLength(0.2 + 0.12 * lenWave, 0.07, 0.042);
         arrow.visible = true;
       } else {
         arrow.visible = false;
@@ -1128,7 +1295,8 @@ export class RigStage {
     }
 
     // Pulsing risk joint markers in Mistake mode
-    const riskJoints = ex.motion.mistakeRiskJoints;
+    const activeMistake = this.isMistake ? this.getActiveMistake() : null;
+    const riskJoints = activeMistake?.riskJoints ?? [];
     const pulseScale = 0.85 + 0.3 * Math.sin(performance.now() * 0.008);
     for (let i = 0; i < this.riskMarkers.length; i++) {
       const marker = this.riskMarkers[i];
@@ -1146,18 +1314,24 @@ export class RigStage {
   }
 
   /**
-   * Compute true per-muscle effort (from upstream motion.json curves) and true per-muscle
-   * stretch length ratio (from human-muscle-rig.json attachments + sphere wraps).
+   * Compute true per-muscle effort (upstream clip curves / static pose use weights / explicit goblet hold)
+   * and true per-muscle stretch length ratio (from human-muscle-rig.json attachments + sphere wraps).
    */
   private evaluateMuscleMetrics() {
     if (!this.meta || !this.currentExercise) return;
     this.refreshJointPoseCache();
 
     this.liveEffortById.clear();
-    for (const [id, curve] of this.activeEffortCurves.entries()) {
-      this.liveEffortById.set(id, sampleEffortCurve(curve, this.progress));
+    if (this.activeEffortCurves.size > 0) {
+      for (const [id, curve] of this.activeEffortCurves.entries()) {
+        this.liveEffortById.set(id, sampleEffortCurve(curve, this.progress));
+      }
+    } else if (this.currentExercise.effortSource === "upstream_pose_use") {
+      for (const [id, entry] of this.activeUseRoles.entries()) {
+        this.liveEffortById.set(id, Math.round(entry.weight * 100));
+      }
     }
-    // Explicit isometric stabilizer overrides (e.g. goblet arms replace bodyweight squat empty-arm curves)
+
     if (this.currentExercise.isometricEffortById) {
       for (const [id, val] of Object.entries(this.currentExercise.isometricEffortById)) {
         this.liveEffortById.set(id, val);
@@ -1186,33 +1360,240 @@ export class RigStage {
 
   private emitMuscleMetrics() {
     const ex = this.currentExercise;
-    if (!ex || !this.callbacks.onMetricsUpdate) return;
+    if (!ex) return;
     const threshold = this.meta?.stretch?.threshold ?? 1.045;
-    const out: Record<string, LiveMuscleMetric> = {};
 
-    for (const m of ex.muscles) {
+    // 1. Summary 5-6 core muscle groups
+    if (this.callbacks.onMetricsUpdate) {
+      const out: Record<string, LiveMuscleMetric> = {};
+      for (const m of ex.muscles) {
+        let maxEffort: number | null = null;
+        let maxRatio: number | null = null;
+
+        for (const id of m.ids) {
+          const eff = this.liveEffortById.get(id);
+          if (eff !== undefined) {
+            maxEffort = maxEffort === null ? eff : Math.max(maxEffort, eff);
+          }
+          const ratio = this.liveStretchRatioById.get(id);
+          if (ratio !== undefined) {
+            maxRatio = maxRatio === null ? ratio : Math.max(maxRatio, ratio);
+          }
+        }
+
+        out[m.anatomy] = {
+          effort: maxEffort !== null ? Math.round(maxEffort) : null,
+          stretchRatio: maxRatio !== null ? Number(maxRatio.toFixed(2)) : null,
+          isStretched: maxRatio !== null && maxRatio >= threshold,
+        };
+      }
+      this.callbacks.onMetricsUpdate(out);
+    }
+
+    // 2. Complete expanded list of ALL upstream tracked structures for this exercise
+    if (this.callbacks.onTrackedMusclesUpdate) {
+      const trackedIds = new Set<string>();
+      for (const id of this.activeEffortCurves.keys()) trackedIds.add(id);
+      for (const id of this.activeUseRoles.keys()) trackedIds.add(id);
+      if (ex.isometricEffortById) {
+        for (const id of Object.keys(ex.isometricEffortById)) trackedIds.add(id);
+      }
+
+      // For pure stretch poses without effort curves, expose all significantly stretched muscles
+      if (trackedIds.size === 0) {
+        for (const [id, ratio] of this.liveStretchRatioById.entries()) {
+          if (ratio >= threshold) trackedIds.add(id);
+        }
+      }
+
+      const details: TrackedMuscleDetail[] = [];
+      for (const id of trackedIds) {
+        const s = this.structureById.get(id);
+        if (!s || s.layer !== "muscles") continue;
+        const useEntry = this.activeUseRoles.get(id);
+        const effRaw = this.liveEffortById.get(id);
+        const ratioRaw = this.liveStretchRatioById.get(id);
+        const isStretched = ratioRaw !== undefined && ratioRaw >= threshold;
+        const declared = this.declaredRoleById.get(id);
+
+        let role: MuscleRole;
+        let upstreamRole: "drive" | "assist" | "hold" | "stretch";
+        if (useEntry) {
+          role = useEntry.role;
+          upstreamRole = useEntry.upstreamRole;
+        } else if (declared) {
+          role = declared;
+          upstreamRole =
+            declared === "minor" ? "assist" : declared;
+        } else if (effRaw !== undefined) {
+          role = effRaw >= 60 ? "drive" : effRaw >= 30 ? "assist" : "minor";
+          upstreamRole = effRaw >= 60 ? "drive" : "assist";
+        } else {
+          role = "stretch";
+          upstreamRole = "stretch";
+        }
+
+        const side: "l" | "r" | null =
+          s.side === "l" || id.endsWith("_l")
+            ? "l"
+            : s.side === "r" || id.endsWith("_r")
+              ? "r"
+              : null;
+
+        details.push({
+          id,
+          base: s.base ?? id.replace(/_[lr]$/, ""),
+          side,
+          enName: s.names?.en ?? id,
+          latinName: s.names?.la ?? "",
+          role,
+          upstreamRole,
+          effort: effRaw !== undefined ? Math.round(effRaw) : null,
+          stretchRatio: ratioRaw !== undefined ? Number(ratioRaw.toFixed(2)) : null,
+          isStretched,
+        });
+      }
+
+      details.sort((a, b) => {
+        if (ex.effortSource === "unavailable") {
+          return (b.stretchRatio ?? 0) - (a.stretchRatio ?? 0);
+        }
+        const ro = ROLE_ORDER[a.role] - ROLE_ORDER[b.role];
+        if (ro !== 0) return ro;
+        const eo = (b.effort ?? -1) - (a.effort ?? -1);
+        if (eo !== 0) return eo;
+        return a.id.localeCompare(b.id);
+      });
+
+      this.callbacks.onTrackedMusclesUpdate(details);
+    }
+
+    this.syncTelemetryAttr();
+  }
+
+  private syncTelemetryAttr() {
+    if (this.disposed || !this.currentExercise) return;
+    this.container.dataset.rigTelemetry = JSON.stringify(this.getInspectionSnapshot());
+  }
+
+  /**
+   * Compute live 3D anatomical world centroid of a structure from its attachment joints.
+   */
+  private getStructureWorldAnchor(id: string, out: THREE.Vector3): boolean {
+    const s = this.structureById.get(id);
+    if (!s?.attachments?.length) return false;
+    out.set(0, 0, 0);
+    let count = 0;
+    for (let i = 0; i < s.attachments.length; i++) {
+      const att = s.attachments[i];
+      const pose = this.jointPoseCache.get(att.joint);
+      if (!pose) continue;
+      this.tmpV2.set(att.offset[0], att.offset[1], att.offset[2]).applyMatrix4(pose.matrixWorld);
+      out.add(this.tmpV2);
+      count++;
+    }
+    if (count === 0) return false;
+    out.multiplyScalar(1 / count);
+    return true;
+  }
+
+  /**
+   * Project key active muscles into screen-space 3D Callout Pins with clean left/right stacks
+   * and collision-free vertical relaxation so the "解剖术语" toolbar toggle produces crisp 3D labels.
+   */
+  private emitCalloutPins() {
+    if (!this.callbacks.onCalloutPinsUpdate) return;
+    if (!this.showAnatomyPins || !this.currentExercise || !this.meta) {
+      this.callbacks.onCalloutPinsUpdate([]);
+      return;
+    }
+
+    const cw = Math.max(this.container.clientWidth, 1);
+    const ch = Math.max(this.container.clientHeight, 1);
+    const ex = this.currentExercise;
+    const isStretchView = this.heatViewMode === "stretch";
+    const threshold = this.meta.stretch?.threshold ?? 1.045;
+
+    const rawPins: AnatomyCalloutPin[] = [];
+
+    for (const m of ex.muscles.slice(0, 6)) {
+      let bestNdc: THREE.Vector3 | null = null;
       let maxEffort: number | null = null;
       let maxRatio: number | null = null;
 
       for (const id of m.ids) {
         const eff = this.liveEffortById.get(id);
-        if (eff !== undefined) {
-          maxEffort = maxEffort === null ? eff : Math.max(maxEffort, eff);
-        }
+        if (eff !== undefined) maxEffort = maxEffort === null ? eff : Math.max(maxEffort, eff);
         const ratio = this.liveStretchRatioById.get(id);
-        if (ratio !== undefined) {
-          maxRatio = maxRatio === null ? ratio : Math.max(maxRatio, ratio);
+        if (ratio !== undefined) maxRatio = maxRatio === null ? ratio : Math.max(maxRatio, ratio);
+
+        if (!this.getStructureWorldAnchor(id, this.tmpV1)) continue;
+        this.tmpV3.copy(this.tmpV1).project(this.camera);
+        if (this.tmpV3.z < -1 || this.tmpV3.z > 1) continue;
+        if (!bestNdc || this.tmpV3.z < bestNdc.z) {
+          bestNdc = this.tmpV3.clone();
         }
       }
 
-      out[m.anatomy] = {
+      if (!bestNdc) continue;
+      const anchorX = (bestNdc.x * 0.5 + 0.5) * cw;
+      const anchorY = (-bestNdc.y * 0.5 + 0.5) * ch;
+      if (anchorX < 8 || anchorX > cw - 8 || anchorY < 8 || anchorY > ch - 8) continue;
+
+      const side: "left" | "right" = anchorX < cw * 0.5 ? "left" : "right";
+      const displayRole: MuscleRole =
+        isStretchView && maxRatio !== null && maxRatio >= threshold ? "stretch" : m.role;
+
+      rawPins.push({
+        key: m.anatomy,
+        muscleIds: m.ids,
+        plain: m.plain,
+        anatomy: m.anatomy,
+        role: displayRole,
         effort: maxEffort !== null ? Math.round(maxEffort) : null,
         stretchRatio: maxRatio !== null ? Number(maxRatio.toFixed(2)) : null,
-        isStretched: maxRatio !== null && maxRatio >= threshold,
-      };
+        anchorX,
+        anchorY,
+        labelX: side === "left" ? 12 : cw - 12,
+        labelY: anchorY,
+        side,
+      });
     }
 
-    this.callbacks.onMetricsUpdate(out);
+    // De-overlap vertical label positions independently on left & right columns inside HUD-safe band
+    const topSafe = this.isMistake ? 116 : 72;
+    const bottomSafe = Math.max(topSafe + 40, ch - 88);
+    const minGap = cw < 480 ? 34 : 38;
+
+    const relaxSide = (side: "left" | "right") => {
+      const subset = rawPins.filter((p) => p.side === side).sort((a, b) => a.anchorY - b.anchorY);
+      if (subset.length === 0) return;
+      for (const p of subset) {
+        p.labelY = Math.max(topSafe, Math.min(bottomSafe, p.anchorY));
+      }
+      for (let i = 1; i < subset.length; i++) {
+        if (subset[i].labelY < subset[i - 1].labelY + minGap) {
+          subset[i].labelY = subset[i - 1].labelY + minGap;
+        }
+      }
+      const overflow = subset[subset.length - 1].labelY - bottomSafe;
+      if (overflow > 0) {
+        for (const p of subset) p.labelY -= overflow;
+        for (let i = subset.length - 2; i >= 0; i--) {
+          if (subset[i].labelY > subset[i + 1].labelY - minGap) {
+            subset[i].labelY = subset[i + 1].labelY - minGap;
+          }
+        }
+        for (const p of subset) {
+          p.labelY = Math.max(topSafe, Math.min(bottomSafe, p.labelY));
+        }
+      }
+    };
+
+    relaxSide("left");
+    relaxSide("right");
+
+    this.callbacks.onCalloutPinsUpdate(rawPins);
   }
 
   private paintCell(
@@ -1251,6 +1632,7 @@ export class RigStage {
     const { shadeMin, isolateShadeMin } = this.meta.palette;
     const paintedColor = new Map<string, [number, number, number]>();
     const paintedActive = new Map<string, boolean>();
+    const hasFocus = this.focusedMuscleIds.size > 0;
 
     // Track fascia surface activations driven by underlying active muscles
     const fasciaColor = new Map<string, [number, number, number]>();
@@ -1264,42 +1646,39 @@ export class RigStage {
       const effortVal = this.liveEffortById.get(id);
       const stretchNorm = this.liveStretchNormById.get(id) ?? 0;
 
-      // 1. Real per-muscle effort curve (upstream or explicit isometric hold)
+      // Dedicated "看拉伸" mode: highlight anatomical stretch in violet (#8052B7) without effort occlusion
+      if (this.heatViewMode === "stretch") {
+        if (stretchNorm > 0.04) {
+          return { role: "stretch", intensity: 0.22 + 0.78 * stretchNorm };
+        }
+        return { role: null, intensity: 0 };
+      }
+
+      // Dedicated "看发力" mode: hue = role (crimson / blue / warm amber), saturation/depth scales with effort
       if (effortVal !== undefined && effortVal >= 4) {
         const role: MuscleRole =
           useEntry?.role ??
           declaredRole ??
-          (effortVal >= 60 ? "drive" : effortVal >= 28 ? "assist" : "hold");
+          (effortVal >= 60 ? "drive" : effortVal >= 30 ? "assist" : "minor");
         const normEffort = Math.min(1, effortVal / 100);
-        // Scale blend honestly by this muscle's own effort curve
-        const intensity = 0.14 + 0.86 * normEffort;
+        const intensity = 0.18 + 0.82 * normEffort;
         return { role, intensity };
       }
 
-      // 2. Passive anatomical stretch computed from live attachments + wraps
-      if (stretchNorm > 0.04) {
-        return { role: "stretch", intensity: 0.25 + 0.72 * stretchNorm };
-      }
-
-      // 3. Static role fallback ONLY if upstream use defines a weight without effort curve
+      // Static role fallback ONLY if upstream use defines a weight without effort curve
       if (useEntry && this.activeEffortCurves.size === 0) {
-        return { role: useEntry.role, intensity: 0.25 + 0.65 * useEntry.weight };
+        return { role: useEntry.role, intensity: 0.22 + 0.72 * useEntry.weight };
       }
 
       return { role: null, intensity: 0 };
     };
 
-    // First pass: paint muscles & collect fascia tint
+    // First pass: collect fascia tint from active underlying muscles (mixed in linear RGB)
     for (const s of this.meta.structures) {
-      const base = this.defaultColorById.get(s.id) ?? [150, 152, 158];
+      const base = this.defaultColorById.get(s.id) ?? NEUTRAL_MUSCLE_RGB;
       const act = getStructureActivation(s.id);
       if (act.role && s.surface && act.intensity > 0.15) {
-        const target = ROLE_RGB[act.role];
-        const rgb: [number, number, number] = [
-          Math.round(base[0] + (target[0] - base[0]) * act.intensity),
-          Math.round(base[1] + (target[1] - base[1]) * act.intensity),
-          Math.round(base[2] + (target[2] - base[2]) * act.intensity),
-        ];
+        const rgb = mixSrgbInLinearSpace(base, ROLE_PALETTE_RGB[act.role], act.intensity);
         for (const fId of s.surface) {
           const prev = fasciaStrength.get(fId) ?? 0;
           if (act.intensity > prev) {
@@ -1311,27 +1690,38 @@ export class RigStage {
     }
 
     for (const s of this.meta.structures) {
-      const base = this.defaultColorById.get(s.id) ?? [150, 152, 158];
+      const base = this.defaultColorById.get(s.id) ?? NEUTRAL_MUSCLE_RGB;
       const act = getStructureActivation(s.id);
       const isHovered = s.id === this.lastHoveredId;
+      const isFocused = this.focusedMuscleIds.has(s.id);
 
       let rgb: [number, number, number] = base;
       let isActive = false;
 
       if (act.role && act.intensity > 0) {
-        const target = ROLE_RGB[act.role];
-        rgb = [
-          Math.round(base[0] + (target[0] - base[0]) * act.intensity),
-          Math.round(base[1] + (target[1] - base[1]) * act.intensity),
-          Math.round(base[2] + (target[2] - base[2]) * act.intensity),
-        ];
+        // Dim non-focused muscles slightly when user explicitly clicked a target muscle to locate it
+        const effectiveIntensity = hasFocus && !isFocused ? act.intensity * 0.35 : act.intensity;
+        rgb = mixSrgbInLinearSpace(base, ROLE_PALETTE_RGB[act.role], effectiveIntensity);
         isActive = true;
       } else if (fasciaColor.has(s.id)) {
-        rgb = fasciaColor.get(s.id)!;
+        rgb = hasFocus && !isFocused
+          ? mixSrgbInLinearSpace(base, fasciaColor.get(s.id)!, 0.35)
+          : fasciaColor.get(s.id)!;
         isActive = true;
       }
 
-      if (isHovered) {
+      if (isFocused) {
+        const focusRole: MuscleRole =
+          this.heatViewMode === "stretch"
+            ? "stretch"
+            : (act.role ??
+              this.activeUseRoles.get(s.id)?.role ??
+              this.declaredRoleById.get(s.id) ??
+              "drive");
+        const strongTarget = ROLE_PALETTE_RGB[focusRole];
+        rgb = mixSrgbInLinearSpace(strongTarget, [255, 255, 255], 0.22);
+        isActive = true;
+      } else if (isHovered) {
         rgb = [
           Math.min(255, rgb[0] + 52),
           Math.min(255, rgb[1] + 52),
@@ -1343,13 +1733,12 @@ export class RigStage {
       paintedActive.set(s.id, isActive);
 
       const solidAlpha =
-        !this.isXray || s.layer === "bones" || isActive || isHovered ? 255 : 0;
-      const floor = this.isXray && isActive ? isolateShadeMin : shadeMin;
+        !this.isXray || s.layer === "bones" || isActive || isHovered || isFocused ? 255 : 0;
+      const floor = (this.isXray && isActive) || isFocused ? isolateShadeMin : shadeMin;
       this.paintCell(this.paletteData, s.cell, rgb, solidAlpha, floor);
       this.paintCell(this.veilPaletteData, s.cell, base, 255, shadeMin);
     }
 
-    // Paint deep-muscle surface patches so active deep muscles show cleanly through covering layers
     for (const patch of this.meta.patches) {
       let chosen: [number, number, number] | null = null;
       let active = false;
@@ -1361,12 +1750,12 @@ export class RigStage {
         }
       }
       if (!chosen) {
-        chosen = paintedColor.get(patch.covering) ?? [150, 152, 158];
+        chosen = paintedColor.get(patch.covering) ?? NEUTRAL_MUSCLE_RGB;
         active = Boolean(paintedActive.get(patch.covering));
       }
       const alpha = !this.isXray || active ? 255 : 0;
       this.paintCell(this.paletteData, patch.cell, chosen, alpha, shadeMin);
-      this.paintCell(this.veilPaletteData, patch.cell, [150, 152, 158], 255, shadeMin);
+      this.paintCell(this.veilPaletteData, patch.cell, NEUTRAL_MUSCLE_RGB, 255, shadeMin);
     }
 
     this.paletteTex.needsUpdate = true;
@@ -1380,7 +1769,9 @@ export class RigStage {
     const useRole = this.activeUseRoles.get(struct.id)?.role;
     const declaredRole = this.declaredRoleById.get(struct.id);
     const role: MuscleRole | null =
-      useRole ?? declaredRole ?? (stretchNorm > 0.04 ? "stretch" : null);
+      this.heatViewMode === "stretch" && stretchNorm > 0.04
+        ? "stretch"
+        : (useRole ?? declaredRole ?? (stretchNorm > 0.04 ? "stretch" : null));
 
     return {
       id: struct.id,
@@ -1438,6 +1829,7 @@ export class RigStage {
     if (!this.userMovedCamera && this.currentExercise) {
       this.setCameraPreset(this.currentPreset, true);
     }
+    this.emitCalloutPins();
   }
 
   private animate = () => {
@@ -1445,12 +1837,9 @@ export class RigStage {
     this.rafId = requestAnimationFrame(this.animate);
     const dt = Math.min(this.clock.getDelta(), 0.05);
 
-    if (this.currentExercise && this.isPlaying) {
+    if (this.currentExercise && this.isPlaying && this.currentExercise.motion.kind !== "static_pose") {
       const m = this.currentExercise.motion;
-      const dur =
-        m.kind === "clip"
-          ? this.activeClip?.duration ?? 3.5
-          : m.durationSec;
+      const dur = m.kind === "clip" ? (this.activeClip?.duration ?? 3.5) : m.durationSec;
       this.progress = (this.progress + (dt * this.playbackSpeed) / dur) % 1;
       this.applyCurrentFramePose();
 
@@ -1464,7 +1853,6 @@ export class RigStage {
       this.updatePropsAndAids(this.computeMotionWave());
     }
 
-    // Recompute true per-muscle effort + stretch & repaint palette at ~15 fps
     const now = performance.now();
     if (now - this.lastPalettePaintMs > 65) {
       this.lastPalettePaintMs = now;
@@ -1476,13 +1864,11 @@ export class RigStage {
       }
     }
 
-    // Throttle React telemetry panel updates to ~8 fps
     if (now - this.lastMetricsEmitMs > 125) {
       this.lastMetricsEmitMs = now;
       this.emitMuscleMetrics();
     }
 
-    // Smooth camera preset interpolation
     if (this.camTargetPos && this.camTargetLook) {
       this.camera.position.lerp(this.camTargetPos, 0.12);
       this.controls.target.lerp(this.camTargetLook, 0.12);
@@ -1499,10 +1885,52 @@ export class RigStage {
 
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
+
+    // Update 3D callout pins after camera & controls update (~25fps)
+    if (this.showAnatomyPins && now - this.lastPinsEmitMs > 40) {
+      this.lastPinsEmitMs = now;
+      this.emitCalloutPins();
+    }
   };
+
+  /** Read-only snapshot of live 3D rig pose, progress, and active risk markers for host verification */
+  getInspectionSnapshot() {
+    const activeMistake = this.isMistake ? this.getActiveMistake() : null;
+    const riskJoints = activeMistake?.riskJoints ?? [];
+    const visibleRiskMarkers: { joint: string; pos: [number, number, number] }[] = [];
+    for (let i = 0; i < this.riskMarkers.length; i++) {
+      const m = this.riskMarkers[i];
+      if (m.visible && riskJoints[i]) {
+        visibleRiskMarkers.push({
+          joint: riskJoints[i],
+          pos: [+m.position.x.toFixed(3), +m.position.y.toFixed(3), +m.position.z.toFixed(3)],
+        });
+      }
+    }
+    const keyBones: Record<string, [number, number, number]> = {};
+    for (const jn of ["head", "pelvis", "spine_02", "hand_l", "hand_r", "shin_l", "shin_r", "foot_l"]) {
+      const b = this.bones.get(jn);
+      if (!b) continue;
+      b.getWorldPosition(this.tmpV1);
+      keyBones[jn] = [+this.tmpV1.x.toFixed(3), +this.tmpV1.y.toFixed(3), +this.tmpV1.z.toFixed(3)];
+    }
+    return {
+      exerciseId: this.currentExercise?.id ?? null,
+      progress: Number(this.progress.toFixed(3)),
+      phaseIndex: this.lastReportedPhase,
+      cameraPreset: this.currentPreset,
+      heatViewMode: this.heatViewMode,
+      isMistake: this.isMistake,
+      activeMistakeId: activeMistake?.id ?? null,
+      focusedMuscleIds: [...this.focusedMuscleIds],
+      visibleRiskMarkers,
+      keyBones,
+    };
+  }
 
   dispose() {
     this.disposed = true;
+    delete (this.container as HTMLElement & { __rigStage?: RigStage }).__rigStage;
     cancelAnimationFrame(this.rafId);
     this.resizeObserver.disconnect();
     this.renderer.domElement.removeEventListener("pointermove", this.onPointerMove);

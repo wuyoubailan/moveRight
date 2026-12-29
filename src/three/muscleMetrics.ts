@@ -27,10 +27,64 @@ export interface HMRClipUse {
   holds?: Record<string, number>;
 }
 
+export interface ResolvedUseRole {
+  role: MuscleRole;
+  upstreamRole: "drive" | "assist" | "hold";
+  weight: number;
+}
+
 export interface JointWorldPose {
   position: THREE.Vector3;
   quaternion: THREE.Quaternion;
   matrixWorld: THREE.Matrix4;
+}
+
+/**
+ * SPEC §5.2 Anatomical role color grading (neutral base + role hues):
+ * - Neutral muscle base: #A6ABB3
+ * - Primary drive:       #A51C3C (deep crimson)
+ * - Assist / Stabilize:  #347FBE (clinical blue)
+ * - Minor participation: #D9AB3D (warm amber)
+ * - Anatomical stretch:  #8052B7 (violet, dedicated stretch view mode)
+ */
+export const NEUTRAL_MUSCLE_RGB: [number, number, number] = [166, 171, 179];
+
+export const ROLE_PALETTE_RGB: Record<MuscleRole, [number, number, number]> = {
+  drive: [165, 28, 60],
+  assist: [52, 127, 190],
+  hold: [52, 127, 190],
+  minor: [217, 171, 61],
+  stretch: [128, 82, 183],
+};
+
+/** Upstream non-drive weight threshold below which a muscle is classified as minor participation */
+export const MINOR_WEIGHT_THRESHOLD = 0.3;
+
+export function srgbChannelToLinear(c255: number): number {
+  const s = Math.max(0, Math.min(1, c255 / 255));
+  return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+}
+
+export function linearChannelToSrgb(lin: number): number {
+  const c = Math.max(0, Math.min(1, lin));
+  const s = c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+  return Math.round(s * 255);
+}
+
+/**
+ * Mix two sRGB [0..255] colors in physically linear RGB space and encode back to sRGB,
+ * preserving anatomical shading fidelity across effort/stretch gradients.
+ */
+export function mixSrgbInLinearSpace(
+  base: readonly [number, number, number],
+  target: readonly [number, number, number],
+  t: number
+): [number, number, number] {
+  const alpha = Math.max(0, Math.min(1, t));
+  const lr = srgbChannelToLinear(base[0]) * (1 - alpha) + srgbChannelToLinear(target[0]) * alpha;
+  const lg = srgbChannelToLinear(base[1]) * (1 - alpha) + srgbChannelToLinear(target[1]) * alpha;
+  const lb = srgbChannelToLinear(base[2]) * (1 - alpha) + srgbChannelToLinear(target[2]) * alpha;
+  return [linearChannelToSrgb(lr), linearChannelToSrgb(lg), linearChannelToSrgb(lb)];
 }
 
 /**
@@ -91,18 +145,29 @@ export function resolveClipEffortMap(
 }
 
 /**
- * Extract per-structure role and base weight from upstream compiled clip.use block.
+ * Extract per-structure role and base weight from upstream compiled clip/pose use block.
+ * Non-drive structures with upstream weight < MINOR_WEIGHT_THRESHOLD map to "minor" (warm amber)
+ * while retaining their semantic upstreamRole ("assist" | "hold") for expanded inspection.
  */
 export function resolveClipUseRoles(
   use: HMRClipUse | undefined
-): Map<string, { role: MuscleRole; weight: number }> {
-  const out = new Map<string, { role: MuscleRole; weight: number }>();
+): Map<string, ResolvedUseRole> {
+  const out = new Map<string, ResolvedUseRole>();
   if (!use) return out;
-  const assign = (entries: Record<string, number> | undefined, role: MuscleRole) => {
+  const assign = (
+    entries: Record<string, number> | undefined,
+    upstreamRole: "drive" | "assist" | "hold"
+  ) => {
     if (!entries) return;
     for (const [id, weight] of Object.entries(entries)) {
       if (!out.has(id)) {
-        out.set(id, { role, weight });
+        const role: MuscleRole =
+          upstreamRole === "drive"
+            ? "drive"
+            : weight < MINOR_WEIGHT_THRESHOLD
+              ? "minor"
+              : upstreamRole;
+        out.set(id, { role, upstreamRole, weight });
       }
     }
   };
@@ -226,7 +291,8 @@ export function computeMusclePathLength(
           const r = w.radius;
           _ab.subVectors(_pCurr, _segStart);
           const ab2 = _ab.lengthSq();
-          const t = ab2 > 1e-12 ? Math.max(0, Math.min(1, _wp.subVectors(c, _segStart).dot(_ab) / ab2)) : 0.5;
+          const t =
+            ab2 > 1e-12 ? Math.max(0, Math.min(1, _wp.subVectors(c, _segStart).dot(_ab) / ab2)) : 0.5;
           _closest.copy(_segStart).addScaledVector(_ab, t);
           _diff.subVectors(_closest, c);
           const dist = _diff.length();
