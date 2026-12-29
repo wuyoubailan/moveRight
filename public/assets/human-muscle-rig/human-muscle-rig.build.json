@@ -1,0 +1,9 @@
+{
+ "name": "human-muscle-rig",
+ "version": "1.2.0",
+ "commit": "46c31275b59051d1625f80519853cce00db94d54",
+ "modified": false,
+ "builtAt": "2026-12-27T12:52:38Z",
+ "metadataSha256": "af8f8c68a553cf2c05461464741ecd70be9febe4d5170eacf2639b27291d2da1",
+ "skeletonSha256": "826d98c36da711fac5bd90d74309460c67ffbe505864b0c1ad9fcca12ebed5e4"
+}
