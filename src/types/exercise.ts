@@ -15,11 +15,20 @@ export type MuscleRole = "drive" | "assist" | "hold" | "stretch";
 
 export type CameraPresetId = "front" | "hero45" | "side" | "back";
 
+export type EffortSource = "upstream_clip" | "hybrid_estimate" | "unavailable";
+
+export type PropType =
+  | "none"
+  | "goblet_dumbbell"
+  | "dumbbell"
+  | "power_twister"
+  | "pullup_bar";
+
 /** Map of jointName -> { dofName -> degrees } matching human-muscle-rig.json */
 export type JointAnglesMap = Record<string, Record<string, number>>;
 
 export interface MuscleItem {
-  /** Base or exact structure IDs in human-muscle-rig.json (e.g. "latissimus_dorsi_l") */
+  /** Exact structure IDs in human-muscle-rig.json (e.g. "latissimus_dorsi_l") */
   ids: string[];
   role: MuscleRole;
   plain: LocalizedText;
@@ -30,6 +39,11 @@ export type ExerciseMotionSpec =
   | {
       kind: "clip";
       clipName: string;
+      /**
+       * Optional explicit target arm-chain angles that REPLACE (never stack onto)
+       * the baked clip's upper-limb rotations, e.g. for Goblet Squat two-hand hold.
+       */
+      armOverride?: JointAnglesMap;
       /** Optional additive joint offsets when showing common mistake mode */
       mistakeOffsets: JointAnglesMap;
       mistakeRiskJoints: string[];
@@ -40,20 +54,8 @@ export type ExerciseMotionSpec =
       startPose: string;
       peakPose: string;
       durationSec: number;
-      /** Optional extra DOF overrides applied on top of peakPose */
-      peakAngles?: JointAnglesMap;
-      mistakeOffsets: JointAnglesMap;
-      mistakeRiskJoints: string[];
-    }
-  | {
-      kind: "procedural";
-      basePose: string;
-      durationSec: number;
-      startAngles: JointAnglesMap;
-      peakAngles: JointAnglesMap;
-      /** Optional root pitch/translation adjustments in meters/degrees */
-      rootEulerDeg?: [number, number, number];
-      rootOffset?: [number, number, number];
+      /** Optional explicit target angles replacing arm/specified joints */
+      armOverride?: JointAnglesMap;
       mistakeOffsets: JointAnglesMap;
       mistakeRiskJoints: string[];
     };
@@ -66,10 +68,13 @@ export interface ExerciseSpec {
   level: LocalizedText;
   goals: GoalId[];
   defaultCamera: CameraPresetId;
-  /** Prop type rendered in 3D scene */
-  prop: "none" | "dumbbell" | "power_twister" | "pullup_bar";
-  /** For power twister: +1 arch up, -1 arch down, +2 overhead */
-  twisterBendDir?: "up" | "down" | "overhead";
+  prop: PropType;
+  /** Source of per-muscle effort values for honest UI labeling */
+  effortSource: EffortSource;
+  /** Upstream clip name in human-muscle-rig.motion.json whose effort curves apply */
+  effortClipName?: string;
+  /** Optional steady isometric hold effort (0..100) for explicit extra stabilizer IDs (e.g. goblet arms) */
+  isometricEffortById?: Record<string, number>;
   /** Force direction hint vector in world space for 3D Force Arrow */
   forceDir: [number, number, number];
   forceAnchorJoints: string[];
@@ -101,4 +106,18 @@ export interface PickedStructureInfo {
   latinName: string;
   layer: string;
   role: MuscleRole | null;
+  /** Per-muscle model-estimated effort (0..100), null when unavailable */
+  effort: number | null;
+  /** Live attachment length / rest length ratio (e.g. 1.12), null when no attachments */
+  stretchRatio: number | null;
+  /** Normalized 0..1 stretch intensity above threshold */
+  stretchNorm: number;
+}
+
+export interface LiveMuscleMetric {
+  /** 0..100 model-estimated effort, or null when no curve exists */
+  effort: number | null;
+  /** Max live stretch ratio across bilateral IDs, or null if no attachments */
+  stretchRatio: number | null;
+  isStretched: boolean;
 }

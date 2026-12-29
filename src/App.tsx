@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  EFFORT_SOURCE_KEY,
   EQUIPMENT_GUIDES,
   EXERCISES,
   filterExercises,
@@ -13,6 +14,7 @@ import type {
   EquipmentId,
   GoalId,
   LangCode,
+  LiveMuscleMetric,
   PickedStructureInfo,
 } from "./types/exercise";
 
@@ -23,7 +25,7 @@ function getInitialLang(): LangCode {
     const saved = localStorage.getItem(LANG_STORAGE_KEY);
     if (saved === "zh-CN" || saved === "zh-TW" || saved === "en") return saved;
   } catch {
-    // Ignore storage errors
+    // Ignore storage access errors
   }
   return "zh-CN";
 }
@@ -45,11 +47,13 @@ export function App() {
   const [phaseIdx, setPhaseIdx] = useState(0);
   const [activeCam, setActiveCam] = useState<CameraPresetId>("hero45");
 
-  const [showGuide, setShowGuide] = useState(true);
   const [showWorkoutModal, setShowWorkoutModal] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [pullupBarError, setPullupBarError] = useState<string | null>(null);
+  const [retryingProp, setRetryingProp] = useState(false);
   const [hoveredPart, setHoveredPart] = useState<PickedStructureInfo | null>(null);
+  const [liveMetrics, setLiveMetrics] = useState<Record<string, LiveMuscleMetric>>({});
 
   const stageMountRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<RigStage | null>(null);
@@ -66,11 +70,15 @@ export function App() {
     return found ?? matchedExercises[0] ?? EXERCISES[0];
   }, [matchedExercises, selectedId]);
 
+  const hasActiveFilters =
+    query.trim().length > 0 || selectedGoals.size > 0 || selectedEquips.size > 0;
+
   useEffect(() => {
+    document.title = `MoveRight — ${UI_DICT[lang].subtitle}`;
     try {
       localStorage.setItem(LANG_STORAGE_KEY, lang);
     } catch {
-      // Ignore storage errors
+      // Ignore storage access errors
     }
   }, [lang]);
 
@@ -78,23 +86,40 @@ export function App() {
   useEffect(() => {
     const el = stageMountRef.current;
     if (!el) return;
+    let cancelled = false;
     const stage = new RigStage(el, {
       onLoaded: () => {
+        if (cancelled) return;
         setLoading(false);
         setLoadError(null);
       },
       onError: (msg) => {
+        if (cancelled) return;
         setLoading(false);
         setLoadError(msg);
       },
-      onPhaseChange: (idx) => setPhaseIdx(idx),
-      onStructureHover: (info) => setHoveredPart(info),
+      onPhaseChange: (idx) => {
+        if (!cancelled) setPhaseIdx(idx);
+      },
+      onStructureHover: (info) => {
+        if (!cancelled) setHoveredPart(info);
+      },
+      onMetricsUpdate: (metrics) => {
+        if (!cancelled) setLiveMetrics(metrics);
+      },
+      onPropStatusChange: (prop, status, message) => {
+        if (cancelled || prop !== "pullup_bar") return;
+        setPullupBarError(status === "error" ? (message ?? "Load failed") : null);
+      },
     });
     stageRef.current = stage;
     stage.init().then(() => {
-      stage.setExercise(EXERCISES[0], true);
+      if (!cancelled) {
+        stage.setExercise(EXERCISES[0], true);
+      }
     });
     return () => {
+      cancelled = true;
       stage.dispose();
       stageRef.current = null;
     };
@@ -121,9 +146,21 @@ export function App() {
     stageRef.current?.setShowArrows(showArrows);
   }, [showArrows]);
 
+  const isPropDegraded = currentExercise.prop === "pullup_bar" && Boolean(pullupBarError);
+
   useEffect(() => {
-    stageRef.current?.setPlaying(isPlaying);
-  }, [isPlaying]);
+    stageRef.current?.setPlaying(isPlaying && !isPropDegraded);
+  }, [isPlaying, isPropDegraded]);
+
+  const handleRetryPullupBar = async () => {
+    if (!stageRef.current || retryingProp) return;
+    setRetryingProp(true);
+    try {
+      await stageRef.current.retryPullupBar();
+    } finally {
+      setRetryingProp(false);
+    }
+  };
 
   useEffect(() => {
     stageRef.current?.setSpeed(speed);
@@ -139,8 +176,8 @@ export function App() {
   };
 
   const toggleEquip = (eq: EquipmentId) => {
-    setFocusedEquipInfo(eq);
-    if (eq === "gym") return;
+    setFocusedEquipInfo((prev) => (prev === eq ? null : eq));
+    if (EQUIPMENT_GUIDES[eq].comingSoon) return;
     setSelectedEquips((prev) => {
       const next = new Set(prev);
       if (next.has(eq)) next.delete(eq);
@@ -168,12 +205,25 @@ export function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="brand">
-          <div className="brand-icon">💪</div>
-          <span>MoveRight</span>
-          <span className="brand-badge">{ui.badge}</span>
+          <svg
+            className="brand-mark"
+            viewBox="0 0 24 24"
+            width="22"
+            height="22"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M4 17L9 7l5 10 3-6 3 6" />
+          </svg>
+          <span className="brand-name">MoveRight</span>
+          <span className="brand-sub">{ui.subtitle}</span>
         </div>
 
-        <div className="mode-switch">
+        <nav className="mode-switch" aria-label="Mode">
           <button className="mode-btn active" type="button">
             {ui.modeAnalyze}
           </button>
@@ -185,23 +235,36 @@ export function App() {
             <span>{ui.modeWorkout}</span>
             <span className="soon-tag">{ui.soon}</span>
           </button>
-        </div>
+        </nav>
 
         <div className="search-wrap">
-          <span className="search-icon">🔍</span>
+          <svg
+            className="search-icon"
+            viewBox="0 0 20 20"
+            width="14"
+            height="14"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            aria-hidden="true"
+          >
+            <circle cx="9" cy="9" r="6" />
+            <path d="M13.5 13.5L17 17" strokeLinecap="round" />
+          </svg>
           <input
             className="search-input"
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={ui.searchPlaceholder}
+            aria-label={ui.searchPlaceholder}
           />
           {query && (
             <button
               className="search-clear"
               type="button"
               onClick={() => setQuery("")}
-              aria-label="Clear"
+              aria-label="Clear search"
             >
               ×
             </button>
@@ -222,36 +285,25 @@ export function App() {
         </div>
       </header>
 
-      {showGuide && (
-        <div className="guide-banner">
-          <span>{ui.guideText}</span>
-          <button
-            className="guide-close"
-            type="button"
-            onClick={() => setShowGuide(false)}
-          >
-            {ui.gotIt}
-          </button>
-        </div>
-      )}
-
       <main className="workspace">
-        {/* Left Sidebar: Presets, Equipment & Exercise Catalog */}
+        {/* Left Sidebar: Search Presets, Filters & Verified Exercise Catalog */}
         <aside className="left-panel">
           <div className="filter-section">
             <div className="section-label">
               <span>{ui.hotTitle}</span>
-              <button className="reset-link" type="button" onClick={resetAll}>
-                {ui.resetAll}
-              </button>
+              {hasActiveFilters && (
+                <button className="reset-link" type="button" onClick={resetAll}>
+                  {ui.resetAll}
+                </button>
+              )}
             </div>
             <div className="chip-row">
               {HOT_QUERIES.map((hq) => (
                 <button
                   key={hq.query}
                   type="button"
-                  className="chip hot"
-                  onClick={() => setQuery(hq.query)}
+                  className={`chip ${query === hq.query ? "active" : ""}`}
+                  onClick={() => setQuery((prev) => (prev === hq.query ? "" : hq.query))}
                 >
                   {hq.label[lang]}
                 </button>
@@ -267,7 +319,7 @@ export function App() {
                   className={`chip ${selectedGoals.has(g.id) ? "active" : ""}`}
                   onClick={() => toggleGoal(g.id)}
                 >
-                  {g.icon} {g.label[lang]}
+                  {g.label[lang]}
                 </button>
               ))}
             </div>
@@ -281,38 +333,48 @@ export function App() {
                     key={eqId}
                     type="button"
                     className={`chip ${selectedEquips.has(eqId) ? "active" : ""} ${
-                      eq.comingSoon ? "gym-soon" : ""
+                      eq.comingSoon ? "chip-muted" : ""
                     }`}
                     onClick={() => toggleEquip(eqId)}
                   >
                     {eq.name[lang]}
+                    {eq.comingSoon ? ` · ${ui.comingSoonTag}` : ""}
                   </button>
                 );
               })}
             </div>
           </div>
 
-          <div className="equip-card">
-            <strong>
-              {equipCardInfo ? `📌 ${equipCardInfo.name[lang]}` : ui.equipHintTitle}
-            </strong>
-            <p>{equipCardInfo ? equipCardInfo.summary[lang] : ui.equipHintDesc}</p>
+          {equipCardInfo && (
+            <div className="equip-note">
+              <div className="equip-note-head">
+                <strong>{equipCardInfo.name[lang]}</strong>
+                <button
+                  type="button"
+                  className="equip-note-close"
+                  onClick={() => setFocusedEquipInfo(null)}
+                  aria-label="Close equipment note"
+                >
+                  ×
+                </button>
+              </div>
+              <p>{equipCardInfo.summary[lang]}</p>
+            </div>
+          )}
+
+          <div className="catalog-head">
+            <span>{ui.verifiedCount}</span>
+            <span className="catalog-count">
+              {matchedExercises.length} / {EXERCISES.length}
+            </span>
           </div>
 
           <div className="exercise-list">
             {matchedExercises.length === 0 ? (
               <div className="empty-state">
-                <div style={{ fontSize: 22, marginBottom: 6 }}>🤔</div>
-                <div>{ui.emptyTitle}</div>
-                <div style={{ marginTop: 6, fontSize: 11.5, color: "var(--text-muted)" }}>
-                  {ui.emptySub}
-                </div>
-                <button
-                  className="reset-link"
-                  type="button"
-                  style={{ marginTop: 10, fontWeight: 600 }}
-                  onClick={resetAll}
-                >
+                <div className="empty-title">{ui.emptyTitle}</div>
+                <div className="empty-sub">{ui.emptySub}</div>
+                <button className="empty-btn" type="button" onClick={resetAll}>
                   {ui.emptyReset}
                 </button>
               </div>
@@ -333,16 +395,6 @@ export function App() {
                   <div className="ex-meta">
                     {ex.level[lang]} · {ex.effects.slice(0, 2).map((e) => e[lang]).join(" / ")}
                   </div>
-                  <div className="ex-tags">
-                    <span className="mini-tag motion">
-                      {ex.motion.kind === "clip" ? ui.upstreamBadge : ui.proceduralBadge}
-                    </span>
-                    {ex.sports.slice(0, 2).map((s) => (
-                      <span key={s.en} className="mini-tag sport">
-                        🏅 {s[lang]}
-                      </span>
-                    ))}
-                  </div>
                 </button>
               ))
             )}
@@ -356,110 +408,159 @@ export function App() {
 
             {loading && <div className="loading-overlay">{ui.loadingModel}</div>}
             {loadError && (
-              <div className="loading-overlay" style={{ color: "#fda4af" }}>
+              <div className="loading-overlay loading-error">
                 3D 模型加载失败：{loadError}
               </div>
             )}
 
-            <div className="stage-top-bar">
-              <div className="posture-toggle">
-                <button
-                  type="button"
-                  className={`posture-btn correct ${!isMistake ? "active" : ""}`}
-                  onClick={() => setIsMistake(false)}
-                >
-                  {ui.correctBtn}
-                </button>
-                <button
-                  type="button"
-                  className={`posture-btn mistake ${isMistake ? "active" : ""}`}
-                  onClick={() => setIsMistake(true)}
-                >
-                  {ui.mistakeBtn}
-                </button>
+            <div className="stage-top-stack">
+              <div className="stage-top-bar">
+                <div className="segmented">
+                  <button
+                    type="button"
+                    className={`seg-btn correct ${!isMistake ? "active" : ""}`}
+                    onClick={() => setIsMistake(false)}
+                  >
+                    {ui.correctBtn}
+                  </button>
+                  <button
+                    type="button"
+                    className={`seg-btn mistake ${isMistake ? "active" : ""}`}
+                    onClick={() => setIsMistake(true)}
+                  >
+                    {ui.mistakeBtn}
+                  </button>
+                </div>
+
+                <div className="stage-tools">
+                  <button
+                    type="button"
+                    className={`tool-btn ${showArrows ? "active" : ""}`}
+                    onClick={() => setShowArrows((v) => !v)}
+                  >
+                    {ui.arrowsBtn}
+                  </button>
+                  <button
+                    type="button"
+                    className={`tool-btn ${isXray ? "active" : ""}`}
+                    onClick={() => setIsXray((v) => !v)}
+                  >
+                    {ui.xrayBtn}
+                  </button>
+                  <button
+                    type="button"
+                    className={`tool-btn ${showLatin ? "active" : ""}`}
+                    onClick={() => setShowLatin((v) => !v)}
+                  >
+                    {ui.latinBtn}
+                  </button>
+                  <button
+                    type="button"
+                    className="tool-btn"
+                    onClick={() => stageRef.current?.resetView()}
+                  >
+                    {ui.resetViewBtn}
+                  </button>
+                </div>
               </div>
 
-              <div className="stage-tools">
-                <button
-                  type="button"
-                  className={`tool-pill ${showArrows ? "active" : ""}`}
-                  onClick={() => setShowArrows((v) => !v)}
-                >
-                  {ui.arrowsBtn}
-                </button>
-                <button
-                  type="button"
-                  className={`tool-pill ${isXray ? "active" : ""}`}
-                  onClick={() => setIsXray((v) => !v)}
-                >
-                  {ui.xrayBtn}
-                </button>
-                <button
-                  type="button"
-                  className={`tool-pill ${showLatin ? "active" : ""}`}
-                  onClick={() => setShowLatin((v) => !v)}
-                >
-                  {ui.latinBtn}
-                </button>
-              </div>
+              {isMistake && (
+                <div className="mistake-banner">{currentExercise.mistakeSummary[lang]}</div>
+              )}
             </div>
 
-            {isMistake && (
-              <div className="mistake-banner">
-                ⚠️ {currentExercise.mistakeSummary[lang]}
+            {isPropDegraded && (
+              <div className="prop-degraded-overlay" role="alert">
+                <div className="prop-degraded-box">
+                  <div className="prop-degraded-title">{ui.propErrorTitle}</div>
+                  <p className="prop-degraded-body">{ui.propErrorBody}</p>
+                  <div className="prop-degraded-err">{pullupBarError}</div>
+                  <button
+                    type="button"
+                    className="modal-btn"
+                    disabled={retryingProp}
+                    onClick={handleRetryPullupBar}
+                  >
+                    {retryingProp ? ui.propRetrying : ui.propRetryBtn}
+                  </button>
+                </div>
               </div>
             )}
 
             {hoveredPart && (
-              <div className="hover-pill">
-                <strong>{hoveredPart.enName}</strong>
-                {hoveredPart.latinName ? ` · ${hoveredPart.latinName}` : ""}
-                {hoveredPart.role ? ` (${roleLabelMap[hoveredPart.role]})` : ""}
+              <div className="hover-readout">
+                <div className="hover-name">
+                  <strong>{hoveredPart.enName}</strong>
+                  {hoveredPart.role && (
+                    <span className={`role-tag role-${hoveredPart.role}`}>
+                      {roleLabelMap[hoveredPart.role]}
+                    </span>
+                  )}
+                </div>
+                {hoveredPart.latinName && (
+                  <div className="hover-latin">{hoveredPart.latinName}</div>
+                )}
+                <div className="hover-stats">
+                  <span>
+                    {ui.effortLabel}:{" "}
+                    {hoveredPart.effort !== null ? `${hoveredPart.effort}%` : ui.noData}
+                  </span>
+                  <span>
+                    {ui.stretchLabel}:{" "}
+                    {hoveredPart.stretchRatio !== null
+                      ? `${hoveredPart.stretchRatio.toFixed(2)}×`
+                      : ui.noStretchData}
+                  </span>
+                </div>
+                <div className="hover-note">{ui.hoverEstimateNote}</div>
               </div>
             )}
 
-            <div className="gesture-hint">{ui.gestureHint}</div>
+            <div className="stage-bottom-bar">
+              <div className="legend-group">
+                <div className="heat-legend">
+                  <span>
+                    <i className="dot" style={{ background: "var(--muscle-drive)" }} />
+                    {ui.legDrive}
+                  </span>
+                  <span>
+                    <i className="dot" style={{ background: "var(--muscle-assist)" }} />
+                    {ui.legAssist}
+                  </span>
+                  <span>
+                    <i className="dot" style={{ background: "var(--muscle-hold)" }} />
+                    {ui.legHold}
+                  </span>
+                  <span>
+                    <i className="dot" style={{ background: "var(--muscle-stretch)" }} />
+                    {ui.legStretch}
+                  </span>
+                </div>
+                <span className="gesture-hint">{ui.gestureHint}</span>
+              </div>
 
-            <div className="heat-legend">
-              <span>
-                <i className="dot" style={{ background: "var(--muscle-drive)" }} />
-                {ui.legDrive}
-              </span>
-              <span>
-                <i className="dot" style={{ background: "var(--muscle-assist)" }} />
-                {ui.legAssist}
-              </span>
-              <span>
-                <i className="dot" style={{ background: "var(--muscle-hold)" }} />
-                {ui.legHold}
-              </span>
-              <span>
-                <i className="dot" style={{ background: "var(--muscle-stretch)" }} />
-                {ui.legStretch}
-              </span>
-            </div>
-
-            <div className="camera-presets">
-              {(
-                [
-                  ["front", ui.camFront],
-                  ["hero45", ui.camHero45],
-                  ["side", ui.camSide],
-                  ["back", ui.camBack],
-                ] as [CameraPresetId, string][]
-              ).map(([cid, label]) => (
-                <button
-                  key={cid}
-                  type="button"
-                  className={`cam-btn ${activeCam === cid ? "active" : ""}`}
-                  onClick={() => {
-                    setActiveCam(cid);
-                    stageRef.current?.setCameraPreset(cid);
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
+              <div className="camera-presets">
+                {(
+                  [
+                    ["front", ui.camFront],
+                    ["hero45", ui.camHero45],
+                    ["side", ui.camSide],
+                    ["back", ui.camBack],
+                  ] as [CameraPresetId, string][]
+                ).map(([cid, label]) => (
+                  <button
+                    key={cid}
+                    type="button"
+                    className={`cam-btn ${activeCam === cid ? "active" : ""}`}
+                    onClick={() => {
+                      setActiveCam(cid);
+                      stageRef.current?.setCameraPreset(cid);
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -468,15 +569,19 @@ export function App() {
               type="button"
               className="play-btn"
               onClick={() => setIsPlaying((p) => !p)}
-              aria-label="Play or pause"
+              aria-label={isPlaying ? "Pause" : "Play"}
             >
-              {isPlaying ? "❚❚" : "▶"}
+              {isPlaying ? (
+                <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor">
+                  <rect x="3" y="2.5" width="3.5" height="11" rx="1" />
+                  <rect x="9.5" y="2.5" width="3.5" height="11" rx="1" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor">
+                  <path d="M4 2.5l9.5 5.5L4 13.5V2.5z" />
+                </svg>
+              )}
             </button>
-
-            <div className="breath-pill">
-              <span className="breath-dot" />
-              <span>{currentExercise.breathPhases[phaseIdx][lang]}</span>
-            </div>
 
             <div className="phases">
               {currentExercise.breathPhases.map((bp, idx) => (
@@ -508,65 +613,97 @@ export function App() {
 
         {/* Right Coaching Panel */}
         <aside className="right-panel">
-          <div className="card detail-heading">
-            <h2>{currentExercise.name[lang]}</h2>
+          <div className="panel-block">
+            <h2 className="detail-title">{currentExercise.name[lang]}</h2>
             <div className="detail-sub">
-              {currentExercise.name.en} · {EQUIPMENT_GUIDES[currentExercise.equipment].name[lang]} ·{" "}
-              {currentExercise.rx[lang]}
+              {currentExercise.name.en} · {EQUIPMENT_GUIDES[currentExercise.equipment].name[lang]}
             </div>
-            <div className="pill-group">
-              {currentExercise.effects.map((e) => (
-                <span key={e.en} className="mini-tag">
-                  ✨ {e[lang]}
-                </span>
-              ))}
-              {currentExercise.sports.map((s) => (
-                <span key={s.en} className="mini-tag sport">
-                  🏅 {s[lang]}
-                </span>
-              ))}
+            <div className="detail-rx">{currentExercise.rx[lang]}</div>
+            <div className="source-line">
+              {ui[EFFORT_SOURCE_KEY[currentExercise.effortSource]]}
             </div>
           </div>
 
-          <div className="card">
-            <div className="card-title">{ui.soreTitle}</div>
+          <div className="panel-block">
+            <div className="block-title">{ui.soreTitle}</div>
             <div className="sore-grid">
-              <div className="sore-box good">{currentExercise.soreGood[lang]}</div>
+              <div className="sore-box good">
+                <div className="sore-label">{ui.soreGoodLabel}</div>
+                <div>{currentExercise.soreGood[lang]}</div>
+              </div>
               <button
                 type="button"
                 className="sore-box bad"
                 onClick={() => setIsMistake(true)}
               >
-                {currentExercise.soreBad[lang]}
+                <div className="sore-label">{ui.soreBadLabel}</div>
+                <div>{currentExercise.soreBad[lang]}</div>
               </button>
             </div>
           </div>
 
-          <div className="card">
-            <div className="card-title">{ui.muscleTitle}</div>
-            {currentExercise.muscles.map((m) => (
-              <div key={m.anatomy} className="muscle-item">
-                <div>
-                  <div className="muscle-plain">{m.plain[lang]}</div>
-                  {showLatin && <div className="muscle-latin">{m.anatomy}</div>}
-                </div>
-                <span className={`role-badge role-${m.role}`}>
-                  {roleLabelMap[m.role]}
-                </span>
-              </div>
-            ))}
+          <div className="panel-block">
+            <div className="block-title">{ui.muscleTitle}</div>
+            <div className="muscle-list">
+              {currentExercise.muscles.map((m) => {
+                const metric = liveMetrics[m.anatomy];
+                const eff = metric?.effort ?? null;
+                const ratio = metric?.stretchRatio ?? null;
+                return (
+                  <div key={m.anatomy} className="muscle-item">
+                    <div className="muscle-row">
+                      <div className="muscle-info">
+                        <div className="muscle-plain">{m.plain[lang]}</div>
+                        {showLatin && <div className="muscle-latin">{m.anatomy}</div>}
+                      </div>
+                      <span className={`role-tag role-${m.role}`}>
+                        {roleLabelMap[m.role]}
+                      </span>
+                    </div>
+                    <div className="metric-row">
+                      <div className="metric-bar-track">
+                        <div
+                          className={`metric-bar-fill role-${m.role}`}
+                          style={{ width: `${eff !== null ? eff : 0}%` }}
+                        />
+                      </div>
+                      <span className="metric-val">
+                        <span>{eff !== null ? `${eff}%` : ui.noData}</span>
+                        <span className={metric?.isStretched ? "stretch-active" : "stretch-muted"}>
+                          {" · "}
+                          {ratio !== null ? `${ratio.toFixed(2)}×` : ui.noStretchData}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="estimate-note">{ui.modelEstimateNote}</div>
           </div>
 
-          <div className="card">
-            <div className="card-title">{ui.sportTitle}</div>
-            <div className="regression-box">{currentExercise.regressionTip[lang]}</div>
-            <div className="safety-box">{currentExercise.safetyTip[lang]}</div>
+          <div className="panel-block">
+            <div className="block-title">{ui.sportTitle}</div>
+            <div className="note-item">
+              <div className="note-label">{ui.regressionLabel}</div>
+              <p>{currentExercise.regressionTip[lang]}</p>
+            </div>
+            <div className="note-item">
+              <div className="note-label">{ui.safetyLabel}</div>
+              <p>{currentExercise.safetyTip[lang]}</p>
+            </div>
+            <div className="note-meta">
+              {ui.sportsLabel}
+              {ui.colon}
+              {currentExercise.sports.map((s) => s[lang]).join(" / ")}
+            </div>
           </div>
 
           <div className="attribution">
-            循证参考：{currentExercise.authorityRef}
+            {ui.refPrefix}
+            {currentExercise.authorityRef}
             <br />
-            3D 解剖底座：human-muscle-rig © 2026 Robin Neubauer (
+            {ui.modelPrefix}human-muscle-rig © 2026 Robin Neubauer (
             <a
               href="https://creativecommons.org/licenses/by/4.0/"
               target="_blank"
@@ -574,7 +711,7 @@ export function App() {
             >
               CC BY 4.0
             </a>
-            )，Adapted from BodyParts3D (© DBCLS, CC BY 4.0)。
+            ), Adapted from BodyParts3D (© DBCLS, CC BY 4.0).
           </div>
         </aside>
       </main>

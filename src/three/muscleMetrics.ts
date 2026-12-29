@@ -1,0 +1,259 @@
+import * as THREE from "three";
+import type { MuscleRole } from "../types/exercise";
+
+export interface HMRAttachmentWrap {
+  joint: string;
+  radius: number;
+  side: [number, number, number];
+}
+
+export interface HMRAttachment {
+  joint: string;
+  offset: [number, number, number];
+  wraps?: HMRAttachmentWrap[];
+}
+
+export interface HMRStructureLite {
+  id: string;
+  base?: string;
+  layer: string;
+  group?: string;
+  attachments?: HMRAttachment[];
+}
+
+export interface HMRClipUse {
+  drives?: Record<string, number>;
+  assists?: Record<string, number>;
+  holds?: Record<string, number>;
+}
+
+export interface JointWorldPose {
+  position: THREE.Vector3;
+  quaternion: THREE.Quaternion;
+  matrixWorld: THREE.Matrix4;
+}
+
+/**
+ * Linearly sample an upstream effort curve (values 0..100) at normalized cycle progress [0, 1].
+ */
+export function sampleEffortCurve(curve: readonly number[], progress: number): number {
+  const n = curve.length;
+  if (n === 0) return 0;
+  if (n === 1) return Math.max(0, Math.min(100, curve[0]));
+  const clamped = ((progress % 1) + 1) % 1;
+  const scaled = clamped * (n - 1);
+  const idx0 = Math.floor(scaled);
+  const idx1 = Math.min(n - 1, idx0 + 1);
+  const frac = scaled - idx0;
+  const val = curve[idx0] + (curve[idx1] - curve[idx0]) * frac;
+  return Math.max(0, Math.min(100, val));
+}
+
+/**
+ * Expand upstream motion.json clip.effort keys (which may be base names or side-specific IDs)
+ * to concrete structure IDs present in human-muscle-rig.json.
+ */
+export function resolveClipEffortMap(
+  clipEffort: Record<string, number[]> | undefined,
+  structures: readonly HMRStructureLite[]
+): Map<string, number[]> {
+  const out = new Map<string, number[]>();
+  if (!clipEffort) return out;
+
+  const byBase = new Map<string, string[]>();
+  const idSet = new Set<string>();
+  for (const s of structures) {
+    idSet.add(s.id);
+    if (s.base) {
+      let arr = byBase.get(s.base);
+      if (!arr) {
+        arr = [];
+        byBase.set(s.base, arr);
+      }
+      arr.push(s.id);
+    }
+  }
+
+  for (const [key, curve] of Object.entries(clipEffort)) {
+    if (!Array.isArray(curve) || curve.length === 0) continue;
+    if (idSet.has(key)) {
+      out.set(key, curve);
+    } else {
+      const ids = byBase.get(key);
+      if (ids) {
+        for (const id of ids) {
+          out.set(id, curve);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Extract per-structure role and base weight from upstream compiled clip.use block.
+ */
+export function resolveClipUseRoles(
+  use: HMRClipUse | undefined
+): Map<string, { role: MuscleRole; weight: number }> {
+  const out = new Map<string, { role: MuscleRole; weight: number }>();
+  if (!use) return out;
+  const assign = (entries: Record<string, number> | undefined, role: MuscleRole) => {
+    if (!entries) return;
+    for (const [id, weight] of Object.entries(entries)) {
+      if (!out.has(id)) {
+        out.set(id, { role, weight });
+      }
+    }
+  };
+  assign(use.drives, "drive");
+  assign(use.assists, "assist");
+  assign(use.holds, "hold");
+  return out;
+}
+
+// Reusable scratch vectors to keep per-frame stretch evaluation zero-allocation
+const _pPrev = new THREE.Vector3();
+const _pCurr = new THREE.Vector3();
+const _wp = new THREE.Vector3();
+const _ab = new THREE.Vector3();
+const _closest = new THREE.Vector3();
+const _diff = new THREE.Vector3();
+const _sideW = new THREE.Vector3();
+const _da = new THREE.Vector3();
+const _db = new THREE.Vector3();
+const _segStart = new THREE.Vector3();
+const _segNext = new THREE.Vector3();
+
+/**
+ * Exact exterior tangent-arc geodesic length around a sphere (center c, radius r)
+ * from point a to point b, staying strictly outside the sphere even when segment ab
+ * passes directly through c or lies on the wrong side of the preferred `side` normal.
+ */
+function sphereGeodesicLength(
+  a: THREE.Vector3,
+  b: THREE.Vector3,
+  c: THREE.Vector3,
+  r: number,
+  sideW: THREE.Vector3
+): number {
+  _ab.subVectors(b, a);
+  const ab2 = _ab.lengthSq();
+  const t = ab2 > 1e-12 ? Math.max(0, Math.min(1, _wp.subVectors(c, a).dot(_ab) / ab2)) : 0.5;
+  _closest.copy(a).addScaledVector(_ab, t);
+  _diff.subVectors(_closest, c);
+  const dist = _diff.length();
+  const sideDot = _diff.dot(sideW);
+
+  // Straight segment clears the sphere on the correct hemisphere
+  if (dist >= r && sideDot >= 0) {
+    return Math.sqrt(ab2);
+  }
+
+  _da.subVectors(a, c);
+  _db.subVectors(b, c);
+  const la = Math.max(_da.length(), r + 1e-6);
+  const lb = Math.max(_db.length(), r + 1e-6);
+  const cosTheta = Math.max(-1, Math.min(1, _da.dot(_db) / (la * lb)));
+  let theta = Math.acos(cosTheta);
+
+  // If the chord passes strictly on the opposite hemisphere outside the center, route over sideW
+  if (sideDot < 0 && dist > 1e-6) {
+    theta = Math.max(theta, Math.PI * 2 - theta);
+  }
+
+  const alpha = Math.acos(Math.min(1, r / la));
+  const beta = Math.acos(Math.min(1, r / lb));
+  const arcAngle = Math.max(0, theta - alpha - beta);
+  const tanA = Math.sqrt(Math.max(0, la * la - r * r));
+  const tanB = Math.sqrt(Math.max(0, lb * lb - r * r));
+  return tanA + tanB + r * arcAngle;
+}
+
+/**
+ * Compute polyline + exterior sphere-wrap geodesic length of a muscle from its attachment list.
+ */
+export function computeMusclePathLength(
+  attachments: readonly HMRAttachment[],
+  getJointPose: (jointName: string) => JointWorldPose | undefined
+): number {
+  if (attachments.length < 2) return 0;
+
+  const first = attachments[0];
+  const firstPose = getJointPose(first.joint);
+  if (!firstPose) return 0;
+  _pPrev.set(first.offset[0], first.offset[1], first.offset[2]).applyMatrix4(firstPose.matrixWorld);
+
+  let total = 0;
+
+  for (let i = 1; i < attachments.length; i++) {
+    const att = attachments[i];
+    const pose = getJointPose(att.joint);
+    if (!pose) return 0;
+    _pCurr.set(att.offset[0], att.offset[1], att.offset[2]).applyMatrix4(pose.matrixWorld);
+
+    const wraps = att.wraps;
+    if (!wraps || wraps.length === 0) {
+      total += _pPrev.distanceTo(_pCurr);
+    } else if (wraps.length === 1) {
+      const w = wraps[0];
+      const wPose = getJointPose(w.joint);
+      if (wPose) {
+        _sideW
+          .set(w.side[0], w.side[1], w.side[2])
+          .applyQuaternion(wPose.quaternion)
+          .normalize();
+        total += sphereGeodesicLength(_pPrev, _pCurr, wPose.position, w.radius, _sideW);
+      } else {
+        total += _pPrev.distanceTo(_pCurr);
+      }
+    } else {
+      // Multi-sphere wrap chain: project intermediate tangency waypoints, apply geodesic per sphere
+      _segStart.copy(_pPrev);
+      for (let wIdx = 0; wIdx < wraps.length; wIdx++) {
+        const w = wraps[wIdx];
+        const wPose = getJointPose(w.joint);
+        if (!wPose) continue;
+        _sideW
+          .set(w.side[0], w.side[1], w.side[2])
+          .applyQuaternion(wPose.quaternion)
+          .normalize();
+        const isLast = wIdx === wraps.length - 1;
+        if (isLast) {
+          total += sphereGeodesicLength(_segStart, _pCurr, wPose.position, w.radius, _sideW);
+        } else {
+          const c = wPose.position;
+          const r = w.radius;
+          _ab.subVectors(_pCurr, _segStart);
+          const ab2 = _ab.lengthSq();
+          const t = ab2 > 1e-12 ? Math.max(0, Math.min(1, _wp.subVectors(c, _segStart).dot(_ab) / ab2)) : 0.5;
+          _closest.copy(_segStart).addScaledVector(_ab, t);
+          _diff.subVectors(_closest, c);
+          const dist = _diff.length();
+          const sideDot = _diff.dot(_sideW);
+          if (dist < r || sideDot < 0) {
+            if (sideDot > 0 && dist > 1e-6) {
+              _segNext.copy(c).addScaledVector(_diff, r / dist);
+            } else {
+              _segNext.copy(c).addScaledVector(_sideW, r);
+            }
+            total += sphereGeodesicLength(_segStart, _segNext, c, r, _sideW);
+            _segStart.copy(_segNext);
+          }
+        }
+      }
+    }
+
+    _pPrev.copy(_pCurr);
+  }
+
+  return total;
+}
+
+/**
+ * Normalize raw stretch ratio (currentLength / restLength) into [0, 1] using upstream stretch thresholds.
+ */
+export function computeStretchNorm(ratio: number, threshold: number, full: number): number {
+  if (!Number.isFinite(ratio) || full <= threshold || ratio <= threshold) return 0;
+  return Math.max(0, Math.min(1, (ratio - threshold) / (full - threshold)));
+}

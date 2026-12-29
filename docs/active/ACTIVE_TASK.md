@@ -12,6 +12,6 @@ allowedPaths: []
 round: 0
 status: IDLE
 threadId: ""
-lastPassedCommit: ""
-notes: "本文件常驻 docs/active/ 不随阶段归档移走；已迁移至 v4.0.0，等待新会话启动 M2 3D/UI 精修与两级证据审查。"
+lastPassedCommit: "da1b4bd"
+notes: "M2-01 已通过第一级真机双视角自审与 Codex (GPT) 独立只读 high 审查 PASS，已共审更新 docs/DEFECTS.md 并将任务包归档至 docs/handoff/archive/M2-01/，写锁复位 IDLE。"
 ```
