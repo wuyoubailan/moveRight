@@ -24,3 +24,4 @@ Thumbs.db
 # Local scratch & raw large downloads (keep curated compressed assets only)
 tmp/
 .cache/
+.local/references/
