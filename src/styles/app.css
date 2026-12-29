@@ -590,6 +590,12 @@ body,
   background: var(--bg-surface);
 }
 
+.tool-btn.steam-btn.active {
+  border-color: rgba(245, 158, 11, 0.72);
+  color: #fde68a;
+  background: rgba(120, 53, 15, 0.28);
+}
+
 /* Multi-Mistake Selector Bar */
 .mistake-panel {
   align-self: center;
@@ -956,6 +962,13 @@ body,
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
+}
+
+.timeline-scrubber {
+  width: 82px;
+  accent-color: var(--accent);
+  cursor: pointer;
   flex-shrink: 0;
 }
 

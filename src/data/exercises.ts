@@ -34,6 +34,7 @@ export const UI_DICT: Record<LangCode, Record<string, string>> = {
     viewEffortBtn: "看发力",
     viewStretchBtn: "看拉伸",
     arrowsBtn: "发力方向",
+    steamBtn: "运动热气",
     xrayBtn: "X 光透视",
     latinBtn: "解剖术语",
     resetViewBtn: "重置视角",
@@ -68,6 +69,9 @@ export const UI_DICT: Record<LangCode, Record<string, string>> = {
     propErrorBody: "未能加载单杠模型，反握引体向上已暂降级暂停，其余动作不受影响。",
     propRetryBtn: "重试加载单杠",
     propRetrying: "正在重试...",
+    clipErrorTitle: "动作轨迹资产加载失败",
+    clipErrorBody: "未能加载或校验该动作的固定 3D 轨迹文件，请重试；其余动作不受影响。",
+    clipRetryBtn: "重试加载动作",
     sourceUpstream: "上游逐帧曲线 + 解剖拉伸",
     sourcePoseUse: "上游静力权重 + 解剖拉伸",
     sourceHybrid: "复用上游下肢曲线 + 托铃估算",
@@ -115,6 +119,7 @@ export const UI_DICT: Record<LangCode, Record<string, string>> = {
     viewEffortBtn: "看發力",
     viewStretchBtn: "看拉伸",
     arrowsBtn: "發力方向",
+    steamBtn: "運動熱氣",
     xrayBtn: "X 光透視",
     latinBtn: "解剖術語",
     resetViewBtn: "重置視角",
@@ -149,6 +154,9 @@ export const UI_DICT: Record<LangCode, Record<string, string>> = {
     propErrorBody: "未能載入單槓模型，反握引體向上已暫時降級暫停，其餘動作不受影響。",
     propRetryBtn: "重試載入單槓",
     propRetrying: "正在重試...",
+    clipErrorTitle: "動作軌跡資產載入失敗",
+    clipErrorBody: "未能載入或校驗該動作的固定 3D 軌跡檔，請重試；其餘動作不受影響。",
+    clipRetryBtn: "重試載入動作",
     sourceUpstream: "上游逐幀曲線 + 解剖拉伸",
     sourcePoseUse: "上游靜力權重 + 解剖拉伸",
     sourceHybrid: "複用上游下肢曲線 + 托鈴估算",
@@ -196,6 +204,7 @@ export const UI_DICT: Record<LangCode, Record<string, string>> = {
     viewEffortBtn: "Effort",
     viewStretchBtn: "Stretch",
     arrowsBtn: "Force Vector",
+    steamBtn: "Motion Steam",
     xrayBtn: "X-Ray",
     latinBtn: "Anatomy Terms",
     resetViewBtn: "Reset View",
@@ -232,6 +241,10 @@ export const UI_DICT: Record<LangCode, Record<string, string>> = {
       "Failed to load the pull-up bar 3D prop. Chin-Up playback is paused in degraded state; other exercises remain usable.",
     propRetryBtn: "Retry Pull-Up Bar",
     propRetrying: "Retrying...",
+    clipErrorTitle: "Baked Motion Clip Unavailable",
+    clipErrorBody:
+      "Failed to load or verify this exercise's baked 3D clip. Please retry; other exercises remain usable.",
+    clipRetryBtn: "Retry Motion Clip",
     sourceUpstream: "Upstream effort curves + attachment stretch",
     sourcePoseUse: "Upstream static weights + attachment stretch",
     sourceHybrid: "Upstream squat lower-body curves + goblet hold est.",
@@ -299,18 +312,18 @@ export const EQUIPMENT_GUIDES: Record<EquipmentId, EquipmentGuide> = {
     id: "bodyweight",
     name: t("纯徒手", "純徒手", "Bodyweight"),
     summary: t(
-      "零器械上手，已完整上架上游 8/8 动态动作中的 7 项徒手动作及 7 项静力/拉伸姿态，全部配真实逐肌肉估算与解剖拉伸。",
-      "零器械上手，已完整上架上游 8/8 動態動作中的 7 項徒手動作及 7 項靜力/拉伸姿態，全部配真實逐肌肉估算與解剖拉伸。",
-      "Zero gear required. Includes all 7 bodyweight upstream dynamic clips plus 7 verified static holds and stretches."
+      "零器械上手，已完整上架上游 8 项动态动作中的 7 项徒手动作、动态臀桥、前臂平板支撑与 6 项静力/拉伸姿态，全部配真实逐肌肉估算与解剖拉伸。",
+      "零器械上手，已完整上架上游 8 項動態動作中的 7 項徒手動作、動態臀橋、前臂平板支撐與 6 項靜力/拉伸姿態，全部配真實逐肌肉估算與解剖拉伸。",
+      "Zero gear required. Includes all 7 bodyweight upstream dynamic clips, dynamic Glute Bridge, Forearm Plank, and 6 verified static holds and stretches."
     ),
   },
   dumbbell: {
     id: "dumbbell",
     name: t("哑铃", "啞鈴", "Dumbbell"),
     summary: t(
-      "按单手哑铃 / 双手各持 / 双手共持单哑铃细分。已上架双手共持单哑铃高脚杯深蹲（M2-03 将按竖直仰掌托底重做），其余单臂划船/弯举/侧平举将于 M2-04 逐项精修上架。",
-      "按單手啞鈴 / 雙手各持 / 雙手共持單啞鈴細分。已上架雙手共持單啞鈴高腳杯深蹲（M2-03 將按豎直仰掌托底重做），其餘單臂划船/彎舉/側平舉將於 M2-04 逐項精修上架。",
-      "Subdivided into single-hand, dual-hand, and two-hand single holds. Goblet Squat is live (recalibrated in M2-03); rows, curls, and lateral raises arrive in M2-04."
+      "按单手哑铃 / 双手各持 / 双手共持单哑铃细分。已按 Dan John 竖直仰掌托底标准重做高脚杯深蹲，其余单臂划船/弯举/侧平举将于 M2-04 逐项精修上架。",
+      "按單手啞鈴 / 雙手各持 / 雙手共持單啞鈴細分。已按 Dan John 豎直仰掌托底標準重做高腳杯深蹲，其餘單臂划船/彎舉/側平舉將於 M2-04 逐項精修上架。",
+      "Subdivided into single-hand, dual-hand, and two-hand single holds. Goblet Squat uses the verified Dan John vertical palm-cupped clip; rows, curls, and raises arrive in M2-04."
     ),
   },
   barbell: {
@@ -355,12 +368,12 @@ export const EQUIPMENT_GUIDES: Record<EquipmentId, EquipmentGuide> = {
 };
 
 /**
- * M2-02 Verified Catalog (16 entries):
- * - 8/8 Upstream Baked Dynamic Clips + 1 Goblet Squat = 9 dynamic exercises
- * - 7 Independent Upstream Compiled Poses (4 static holds + 3 pure stretches)
+ * M2-03 Verified Catalog (17 entries):
+ * - 8/8 Upstream Baked Dynamic Clips + Dan John Goblet Squat Baked Clip + Dynamic Glute Bridge Baked Clip = 10 dynamic exercises
+ * - 7 Static Holds & Stretches (including Forearm Plank Baked Clip + 6 Independent Upstream Compiled Poses)
  */
 export const EXERCISES: ExerciseSpec[] = [
-  // ── 1. Bodyweight Squat (Upstream Clip 1/8) ─────────────────────────────────
+  // ── 1. Bodyweight Squat (Upstream Clip 1/8 · Engine-Roar Motion Steam Pilot) ─
   {
     id: "bodyweight_squat",
     name: t("徒手深蹲", "徒手深蹲", "Bodyweight Squat"),
@@ -373,6 +386,7 @@ export const EXERCISES: ExerciseSpec[] = [
     prop: "none",
     effortSource: "upstream_clip",
     effortClipName: "squat",
+    steamPilot: true,
     forceDir: [0, 1, 0],
     forceAnchorJoints: ["pelvis"],
     effects: [
@@ -535,18 +549,8 @@ export const EXERCISES: ExerciseSpec[] = [
     ],
     keywords: "哑铃 高脚杯 深蹲 单哑铃 双手共持 减脂 臀腿 护腰 跑步 爬山 篮球 握力 goblet squat yaling gaojiaobei gao jiao bei shendun shen dun",
     motion: {
-      kind: "clip",
-      clipName: "squat",
-      armOverride: {
-        upper_arm_l: { flexion: 16, abduction: 8, horizontal: 15, rotation: -13 },
-        upper_arm_r: { flexion: 16, abduction: 8, horizontal: 15, rotation: -13 },
-        forearm_l: { flexion: 106 },
-        forearm_r: { flexion: 106 },
-        radius_l: { supination: -35 },
-        radius_r: { supination: -35 },
-        hand_l: { flexion: -10 },
-        hand_r: { flexion: -10 },
-      },
+      kind: "baked_clip",
+      clipUrl: "/assets/clips/goblet_squat.clip.json",
       mistakes: [
         {
           id: "knee_valgus",
@@ -567,6 +571,10 @@ export const EXERCISES: ExerciseSpec[] = [
           offsets: {
             spine_01: { flexion: 11 },
             spine_02: { flexion: 12 },
+            upper_arm_l: { flexion: 21 },
+            upper_arm_r: { flexion: 21 },
+            forearm_l: { flexion: 6 },
+            forearm_r: { flexion: 6 },
           },
           riskJoints: ["spine_01", "spine_02"],
         },
@@ -580,6 +588,10 @@ export const EXERCISES: ExerciseSpec[] = [
             spine_04: { flexion: 9 },
             shoulder_l: { elevation: 12 },
             shoulder_r: { elevation: 12 },
+            upper_arm_l: { flexion: 16 },
+            upper_arm_r: { flexion: 16 },
+            forearm_l: { flexion: 6 },
+            forearm_r: { flexion: 6 },
           },
           riskJoints: ["spine_03", "shoulder_l"],
         },
@@ -1309,7 +1321,7 @@ export const EXERCISES: ExerciseSpec[] = [
       t("肩胛前锯肌稳定", "肩胛前鋸肌穩定", "Serratus & Shoulder Stability"),
     ],
     sports: [t("居家核心", "居家核心", "Home Core"), t("俯卧撑基础", "伏地挺身基礎", "Push-Up Base")],
-    rx: t("保持 30–60秒 × 3组 · 头肩髋踝成直线（M2-03 将追加前臂平板）", "保持 30–60秒 × 3組 · 頭肩髖踝成直線（M2-03 將追加前臂平板）", "Hold 30–60s × 3 sets · Straight body line"),
+    rx: t("保持 30–60秒 × 3组 · 头肩髋踝成直线，主动推离地面", "保持 30–60秒 × 3組 · 頭肩髖踝成直線，主動推離地面", "Hold 30–60s × 3 sets · Straight body line, push floor away"),
     regressionTip: t(
       "若撑不住或感觉腰部发紧，可将双手撑在稳固桌沿或床沿做上斜直臂支撑。",
       "若撐不住或感覺腰部發緊，可將雙手撐在穩固桌沿或床沿做上斜直臂支撐。",
@@ -1365,11 +1377,107 @@ export const EXERCISES: ExerciseSpec[] = [
     },
   },
 
-  // ── 12. Glute Bridge Hold (Independent Pose 3/7 · Static Peak, Full Cycle in M2-03)
+  // ── 12. Forearm Plank (M2-03 Fixed Baked Clip · Static Hold) ────────────────
+  {
+    id: "forearm_plank",
+    name: t("前臂平板支撑", "前臂平板支撐", "Forearm Plank"),
+    category: "static_hold",
+    venue: "both",
+    equipment: "bodyweight",
+    level: t("零基础核心入门", "零基礎核心入門", "Beginner Core"),
+    goals: ["posture", "beginner", "fat_loss"],
+    defaultCamera: "side",
+    prop: "none",
+    effortSource: "upstream_pose_use",
+    forceDir: [0, 1, 0],
+    forceAnchorJoints: ["pelvis"],
+    effects: [
+      t("零腕压核心抗伸展", "零腕壓核心抗伸展", "Wrist-Friendly Core Brace"),
+      t("肩肘垂直稳定", "肩肘垂直穩定", "Stacked Shoulder Stability"),
+    ],
+    sports: [t("居家核心", "居家核心", "Home Core"), t("护腰基础", "護腰基礎", "Spine Stability")],
+    rx: t("保持 30–60秒 × 3组 · 双肘落于肩正下方，前臂与前脚掌稳贴垫面", "保持 30–60秒 × 3組 · 雙肘落於肩正下方，前臂與前腳掌穩貼墊面", "Hold 30–60s × 3 sets · Elbows under shoulders, forearms flat"),
+    regressionTip: t(
+      "若撑满 20 秒即腰部发酸，可改为跪姿前臂平板（双膝轻触垫面），先建立骨盆中立收腹感。",
+      "若撐滿 20 秒即腰部發痠，可改為跪姿前臂平板（雙膝輕觸墊面），先建立骨盆中立收腹感。",
+      "Drop knees softly to the mat (kneeling forearm plank) while keeping ribs tucked and abs braced."
+    ),
+    soreGood: t(
+      "腹部前侧与侧腹均匀发紧发酸，肩胛外侧前锯肌稳定承重，手腕零压力。",
+      "腹部前側與側腹均勻發緊發痠，肩胛外側前鋸肌穩定承重，手腕零壓力。",
+      "Even abdominal and oblique bracing with stacked shoulders and zero wrist pressure."
+    ),
+    soreBad: t(
+      "下腰发酸挤压（塌腰掉髋）或肩颈发僵发酸（耸肩塌肩、低头垂颈）。",
+      "下腰發痠擠壓（塌腰掉髖）或肩頸發僵發痠（聳肩塌肩、低頭垂頸）。",
+      "Lower-back pinch from sagging hips or neck/shoulder strain from shrugging and dropping the head."
+    ),
+    safetyTip: t(
+      "双肘垂直位于双肩正下方，小臂平行贴实垫面，轻微夹臀收腹使耳、肩、髋、踝呈一条直线并保持均匀呼吸。",
+      "雙肘垂直位於雙肩正下方，小臂平行貼實墊面，輕微夾臀收腹使耳、肩、髖、踝呈一條直線並保持均勻呼吸。",
+      "Stack elbows directly beneath shoulders, keep forearms parallel on the mat, brace glutes and abs, and breathe evenly."
+    ),
+    authorityRef: "ACSM Core Endurance / NSCA Isometric Bracing",
+    breathPhases: [
+      t("1. 肘落肩下", "1. 肘落肩下", "1. Stack Elbows"),
+      t("2. 夹臀收腹", "2. 夾臀收腹", "2. Brace Core"),
+      t("3. 均匀呼吸保持", "3. 均勻呼吸保持", "3. Steady Hold"),
+      t("4. 落膝放松", "4. 落膝放鬆", "4. Soft Exit"),
+    ],
+    muscles: [
+      { ids: [...lr("rectus_abdominis"), ...lr("transversus_abdominis")], role: "drive", plain: t("腹直肌与腹横肌（核心主力）", "腹直肌與腹橫肌（核心主力）", "Rectus & Transversus Abdominis"), anatomy: "Rectus / Transversus abdominis" },
+      { ids: [...lr("external_oblique"), ...lr("internal_oblique")], role: "drive", plain: t("腹内外斜肌（侧腹稳躯干）", "腹內外斜肌（側腹穩軀幹）", "External & Internal Obliques"), anatomy: "Obliques" },
+      { ids: lr("serratus_anterior"), role: "assist", plain: t("前锯肌（肘推垫稳肩胛）", "前鋸肌（肘推墊穩肩胛）", "Serratus Anterior"), anatomy: "Serratus anterior" },
+      { ids: [...lr("rectus_femoris"), ...lr("deltoid_anterior")], role: "assist", plain: t("股直肌与三角肌前束", "股直肌與三角肌前束", "Rectus Femoris & Front Delts"), anatomy: "Rectus femoris / Deltoid anterior" },
+      { ids: [...lr("erector_spinae"), ...lr("gluteus_maximus"), ...lr("vastus_lateralis")], role: "minor", plain: t("臀大肌、竖脊肌与股肌辅助", "臀大肌、豎脊肌與股肌輔助", "Glutes, Erectors & Quads"), anatomy: "Gluteus maximus / Erector spinae" },
+    ],
+    keywords: "前臂平板支撑 平板支撑 肘撑 核心 腹肌 护腰 护腕 徒手 静力 零基础 forearm plank qianbipingban qian bi ping ban",
+    motion: {
+      kind: "baked_clip",
+      clipUrl: "/assets/clips/forearm_plank.clip.json",
+      usePoseName: "plank",
+      isStaticHold: true,
+      mistakes: [
+        {
+          id: "hip_sag",
+          label: t("塌腰掉髋", "塌腰掉髖", "Hip Sag"),
+          summary: t("腹部松懈导致髋部下坠、腰椎过度反弓，下背关节承压发酸。", "腹部鬆懈導致髖部下墜、腰椎過度反弓，下背關節承壓發痠。", "Hips sag toward the mat and the lumbar spine over-arches."),
+          cue: t("收紧腹壁并微微夹臀，将骨盆拉回肩踝连线上，疲劳变形前即结束本组。", "收緊腹壁並微微夾臀，將骨盆拉回肩踝連線上，疲勞變形前即結束本組。", "Brace abs, squeeze glutes, and lift hips back into a straight line."),
+          offsets: {
+            spine_01: { flexion: -6 },
+            spine_02: { flexion: -6 },
+            spine_03: { flexion: -5 },
+            thigh_l: { flexion: -7.9 },
+            thigh_r: { flexion: -7.9 },
+            upper_arm_l: { flexion: -18 },
+            upper_arm_r: { flexion: -18 },
+            forearm_l: { flexion: 0.5 },
+            forearm_r: { flexion: 0.5 },
+          },
+          rootOffset: [0, -0.095, 0],
+          riskJoints: ["spine_01", "spine_02"],
+        },
+        {
+          id: "head_drop",
+          label: t("低头垂颈", "低頭垂頸", "Head Drop"),
+          summary: t("头部失去中立位向下垂落，颈椎前屈受压并牵扯上斜方肌紧张。", "頭部失去中立位向下垂落，頸椎前屈受壓並牽扯上斜方肌緊張。", "Head drops toward the mat instead of staying aligned with the spine, straining the neck."),
+          cue: t("目光自然看向双掌之间，收住下巴让后脑勺、胸背与骨盆保持同一水平线。", "目光自然看向雙掌之間，收住下巴讓後腦勺、胸背與骨盆保持同一水平線。", "Gaze softly between your hands and keep the back of your head aligned with your upper back."),
+          offsets: {
+            neck_01: { flexion: 18 },
+            neck_02: { flexion: 16 },
+            head: { flexion: 12 },
+          },
+          riskJoints: ["neck_01", "head"],
+        },
+      ],
+    },
+  },
+
+  // ── 13. Glute Bridge (M2-03 Fixed Baked Dynamic Cycle) ──────────────────────
   {
     id: "glute_bridge",
-    name: t("臀桥顶峰（静力）", "臀橋頂峰（靜力）", "Glute Bridge Hold"),
-    category: "static_hold",
+    name: t("臀桥", "臀橋", "Glute Bridge"),
+    category: "dynamic",
     venue: "both",
     equipment: "bodyweight",
     level: t("零基础护腰入门", "零基礎護腰入門", "Beginner Glute Base"),
@@ -1384,7 +1492,7 @@ export const EXERCISES: ExerciseSpec[] = [
       t("久坐护腰缓解", "久坐護腰緩解", "Desk-Posture Relief"),
     ],
     sports: [t("跑步", "跑步", "Running"), t("久坐体态改善", "久坐體態改善", "Posture Recovery")],
-    rx: t("顶峰静力 20–30秒 × 3组（M2-03 补齐完整升降循环）", "頂峰靜力 20–30秒 × 3組（M2-03 補齊完整升降循環）", "Peak hold 20–30s × 3 sets (full dynamic cycle in M2-03)"),
+    rx: t("12–15次 × 3组 · 脚跟蹬地顶至肩髋膝一线，顶峰停顿 1–2 秒", "12–15次 × 3組 · 腳跟蹬地頂至肩髖膝一線，頂峰停頓 1–2 秒", "12–15 reps × 3 sets · Drive through heels, pause 1–2s at top"),
     regressionTip: t(
       "若大腿后侧易抽筋，把双脚向臀部方向挪近半脚掌，并专注用脚跟蹬地夹紧臀部。",
       "若大腿後側易抽筋，把雙腳向臀部方向挪近半腳掌，並專注用腳跟蹬地夾緊臀部。",
@@ -1421,8 +1529,9 @@ export const EXERCISES: ExerciseSpec[] = [
     ],
     keywords: "臀桥 臀部 护腰 久坐 徒手 静力 零基础 glute bridge tunqiao tun qiao",
     motion: {
-      kind: "static_pose",
-      poseName: "glute_bridge",
+      kind: "baked_clip",
+      clipUrl: "/assets/clips/glute_bridge.clip.json",
+      usePoseName: "glute_bridge",
       mistakes: [
         {
           id: "lumbar_arch",

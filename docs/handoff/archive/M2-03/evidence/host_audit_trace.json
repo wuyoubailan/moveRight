@@ -1,0 +1,4271 @@
+{
+  "taskId": "M2-03",
+  "round": 4,
+  "baseCommit": "11dd500",
+  "buildBundle": "dist/assets/index-CWbBYuvN.js",
+  "previewOrigin": "http://127.0.0.1:4173/",
+  "browser": "Microsoft Edge Chromium (msedge.exe --headless=new, GPU ANGLE D3D11 + CDP)",
+  "catalogCount": "17 / 17",
+  "consoleErrors": 0,
+  "pageErrors": 0,
+  "browserLoaderProofs": {
+    "initial5sDelayPlaying": {
+      "wait1_1800ms": {
+        "progress": 0,
+        "isPlaying": true,
+        "endEvents": []
+      },
+      "wait2_3600ms": {
+        "progress": 0,
+        "isPlaying": true,
+        "endEvents": []
+      },
+      "afterLoad": {
+        "progress": 0.19,
+        "isPlaying": true,
+        "endEvents": []
+      }
+    },
+    "initial5sDelayPausedDuringWait": {
+      "whileWaiting": {
+        "progress": 0,
+        "isPlaying": false
+      },
+      "afterLoad": {
+        "progress": 0,
+        "isPlaying": false,
+        "endEvents": []
+      }
+    },
+    "corruptedInjectionsAnd5sRetry": {
+      "overflowErr": "Float32-overflow or underflow duration for goblet_squat",
+      "overflowCached": false,
+      "collapsedErr": "Non-monotonic or Float32-overflow timeline at frame 1 for goblet_squat",
+      "collapsedCached": false,
+      "retryWait1_1800ms": {
+        "progress": 0,
+        "isPlaying": true,
+        "endEvents": []
+      },
+      "retryWait2_3600ms": {
+        "progress": 0,
+        "isPlaying": true,
+        "endEvents": []
+      },
+      "retryAfterLoad": {
+        "progress": 0.199,
+        "isPlaying": true,
+        "degradedVisible": false,
+        "endEvents": []
+      }
+    },
+    "switchDuring5sWait": {
+      "afterStaleSuccess": {
+        "exerciseId": "standard_push_up",
+        "isPlaying": true,
+        "degradedVisible": false,
+        "endEvents": []
+      },
+      "afterStaleFailure": {
+        "exerciseId": "standard_push_up",
+        "isPlaying": true,
+        "degradedVisible": false,
+        "endEvents": []
+      }
+    }
+  },
+  "uiInteractiveChecks": {
+    "emptyStateCount": "0 / 17",
+    "restoredCount": "17 / 17",
+    "langTitles": {
+      "zh-TW": "MoveRight — 3D 發力拆解",
+      "en": "MoveRight — 3D Biomechanics",
+      "zh-CN": "MoveRight — 3D 发力拆解"
+    },
+    "anatomyPinsOn": 6,
+    "anatomyPinsOff": 0,
+    "heatViewModeSwitched": true
+  },
+  "gobletCycles": {
+    "desktop_1280x800": {
+      "viewport": "1280x800",
+      "front": {
+        "start": {
+          "exerciseId": "dumbbell_goblet_squat",
+          "progress": 0.04,
+          "phaseIndex": 0,
+          "cameraPreset": "front",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              1.548,
+              0.111
+            ],
+            "pelvis": [
+              0,
+              0.926,
+              0.048
+            ],
+            "spine_02": [
+              0,
+              1.04,
+              0.111
+            ],
+            "hand_l": [
+              0.083,
+              1.273,
+              0.287
+            ],
+            "hand_r": [
+              -0.083,
+              1.273,
+              0.287
+            ],
+            "shin_l": [
+              0.112,
+              0.459,
+              0.111
+            ],
+            "shin_r": [
+              -0.112,
+              0.459,
+              0.111
+            ],
+            "foot_l": [
+              0.147,
+              0.062,
+              0.089
+            ]
+          }
+        },
+        "mid1": {
+          "exerciseId": "dumbbell_goblet_squat",
+          "progress": 0.25,
+          "phaseIndex": 1,
+          "cameraPreset": "front",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              1.347,
+              0.225
+            ],
+            "pelvis": [
+              0,
+              0.797,
+              -0.056
+            ],
+            "spine_02": [
+              0,
+              0.874,
+              0.049
+            ],
+            "hand_l": [
+              0.074,
+              1.086,
+              0.361
+            ],
+            "hand_r": [
+              -0.074,
+              1.086,
+              0.361
+            ],
+            "shin_l": [
+              0.156,
+              0.431,
+              0.241
+            ],
+            "shin_r": [
+              -0.156,
+              0.431,
+              0.241
+            ],
+            "foot_l": [
+              0.147,
+              0.062,
+              0.089
+            ]
+          }
+        },
+        "peak": {
+          "exerciseId": "dumbbell_goblet_squat",
+          "progress": 0.5,
+          "phaseIndex": 2,
+          "cameraPreset": "front",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              0.954,
+              0.27
+            ],
+            "pelvis": [
+              0,
+              0.482,
+              -0.121
+            ],
+            "spine_02": [
+              0,
+              0.534,
+              -0.002
+            ],
+            "hand_l": [
+              0.075,
+              0.706,
+              0.384
+            ],
+            "hand_r": [
+              -0.075,
+              0.706,
+              0.384
+            ],
+            "shin_l": [
+              0.208,
+              0.403,
+              0.287
+            ],
+            "shin_r": [
+              -0.208,
+              0.403,
+              0.287
+            ],
+            "foot_l": [
+              0.147,
+              0.062,
+              0.088
+            ]
+          }
+        },
+        "return": {
+          "exerciseId": "dumbbell_goblet_squat",
+          "progress": 0.76,
+          "phaseIndex": 3,
+          "cameraPreset": "front",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              1.426,
+              0.203
+            ],
+            "pelvis": [
+              0,
+              0.855,
+              -0.033
+            ],
+            "spine_02": [
+              0,
+              0.94,
+              0.065
+            ],
+            "hand_l": [
+              0.075,
+              1.161,
+              0.347
+            ],
+            "hand_r": [
+              -0.075,
+              1.161,
+              0.347
+            ],
+            "shin_l": [
+              0.137,
+              0.442,
+              0.21
+            ],
+            "shin_r": [
+              -0.137,
+              0.442,
+              0.21
+            ],
+            "foot_l": [
+              0.147,
+              0.062,
+              0.089
+            ]
+          }
+        },
+        "seam": {
+          "exerciseId": "dumbbell_goblet_squat",
+          "progress": 0.98,
+          "phaseIndex": 3,
+          "cameraPreset": "front",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              1.548,
+              0.11
+            ],
+            "pelvis": [
+              0,
+              0.926,
+              0.052
+            ],
+            "spine_02": [
+              0,
+              1.04,
+              0.114
+            ],
+            "hand_l": [
+              0.083,
+              1.273,
+              0.287
+            ],
+            "hand_r": [
+              -0.083,
+              1.273,
+              0.287
+            ],
+            "shin_l": [
+              0.112,
+              0.459,
+              0.112
+            ],
+            "shin_r": [
+              -0.112,
+              0.459,
+              0.112
+            ],
+            "foot_l": [
+              0.147,
+              0.062,
+              0.089
+            ]
+          }
+        }
+      },
+      "side": {
+        "start": {
+          "exerciseId": "dumbbell_goblet_squat",
+          "progress": 0.04,
+          "phaseIndex": 0,
+          "cameraPreset": "side",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              1.548,
+              0.111
+            ],
+            "pelvis": [
+              0,
+              0.926,
+              0.048
+            ],
+            "spine_02": [
+              0,
+              1.04,
+              0.111
+            ],
+            "hand_l": [
+              0.083,
+              1.273,
+              0.287
+            ],
+            "hand_r": [
+              -0.083,
+              1.273,
+              0.287
+            ],
+            "shin_l": [
+              0.112,
+              0.459,
+              0.111
+            ],
+            "shin_r": [
+              -0.112,
+              0.459,
+              0.111
+            ],
+            "foot_l": [
+              0.147,
+              0.062,
+              0.089
+            ]
+          }
+        },
+        "mid1": {
+          "exerciseId": "dumbbell_goblet_squat",
+          "progress": 0.25,
+          "phaseIndex": 1,
+          "cameraPreset": "side",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              1.347,
+              0.225
+            ],
+            "pelvis": [
+              0,
+              0.797,
+              -0.056
+            ],
+            "spine_02": [
+              0,
+              0.874,
+              0.049
+            ],
+            "hand_l": [
+              0.074,
+              1.086,
+              0.361
+            ],
+            "hand_r": [
+              -0.074,
+              1.086,
+              0.361
+            ],
+            "shin_l": [
+              0.156,
+              0.431,
+              0.241
+            ],
+            "shin_r": [
+              -0.156,
+              0.431,
+              0.241
+            ],
+            "foot_l": [
+              0.147,
+              0.062,
+              0.089
+            ]
+          }
+        },
+        "peak": {
+          "exerciseId": "dumbbell_goblet_squat",
+          "progress": 0.5,
+          "phaseIndex": 2,
+          "cameraPreset": "side",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              0.954,
+              0.27
+            ],
+            "pelvis": [
+              0,
+              0.482,
+              -0.121
+            ],
+            "spine_02": [
+              0,
+              0.534,
+              -0.002
+            ],
+            "hand_l": [
+              0.075,
+              0.706,
+              0.384
+            ],
+            "hand_r": [
+              -0.075,
+              0.706,
+              0.384
+            ],
+            "shin_l": [
+              0.208,
+              0.403,
+              0.287
+            ],
+            "shin_r": [
+              -0.208,
+              0.403,
+              0.287
+            ],
+            "foot_l": [
+              0.147,
+              0.062,
+              0.088
+            ]
+          }
+        },
+        "return": {
+          "exerciseId": "dumbbell_goblet_squat",
+          "progress": 0.76,
+          "phaseIndex": 3,
+          "cameraPreset": "side",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              1.426,
+              0.203
+            ],
+            "pelvis": [
+              0,
+              0.855,
+              -0.033
+            ],
+            "spine_02": [
+              0,
+              0.94,
+              0.065
+            ],
+            "hand_l": [
+              0.075,
+              1.161,
+              0.347
+            ],
+            "hand_r": [
+              -0.075,
+              1.161,
+              0.347
+            ],
+            "shin_l": [
+              0.137,
+              0.442,
+              0.21
+            ],
+            "shin_r": [
+              -0.137,
+              0.442,
+              0.21
+            ],
+            "foot_l": [
+              0.147,
+              0.062,
+              0.089
+            ]
+          }
+        },
+        "seam": {
+          "exerciseId": "dumbbell_goblet_squat",
+          "progress": 0.98,
+          "phaseIndex": 3,
+          "cameraPreset": "side",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              1.548,
+              0.11
+            ],
+            "pelvis": [
+              0,
+              0.926,
+              0.052
+            ],
+            "spine_02": [
+              0,
+              1.04,
+              0.114
+            ],
+            "hand_l": [
+              0.083,
+              1.273,
+              0.287
+            ],
+            "hand_r": [
+              -0.083,
+              1.273,
+              0.287
+            ],
+            "shin_l": [
+              0.112,
+              0.459,
+              0.112
+            ],
+            "shin_r": [
+              -0.112,
+              0.459,
+              0.112
+            ],
+            "foot_l": [
+              0.147,
+              0.062,
+              0.089
+            ]
+          }
+        }
+      }
+    },
+    "mobile_390x844": {
+      "viewport": "390x844",
+      "front": {
+        "start": {
+          "exerciseId": "dumbbell_goblet_squat",
+          "progress": 0.04,
+          "phaseIndex": 0,
+          "cameraPreset": "front",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              1.548,
+              0.111
+            ],
+            "pelvis": [
+              0,
+              0.926,
+              0.048
+            ],
+            "spine_02": [
+              0,
+              1.04,
+              0.111
+            ],
+            "hand_l": [
+              0.083,
+              1.273,
+              0.287
+            ],
+            "hand_r": [
+              -0.083,
+              1.273,
+              0.287
+            ],
+            "shin_l": [
+              0.112,
+              0.459,
+              0.111
+            ],
+            "shin_r": [
+              -0.112,
+              0.459,
+              0.111
+            ],
+            "foot_l": [
+              0.147,
+              0.062,
+              0.089
+            ]
+          }
+        },
+        "mid1": {
+          "exerciseId": "dumbbell_goblet_squat",
+          "progress": 0.25,
+          "phaseIndex": 1,
+          "cameraPreset": "front",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              1.347,
+              0.225
+            ],
+            "pelvis": [
+              0,
+              0.797,
+              -0.056
+            ],
+            "spine_02": [
+              0,
+              0.874,
+              0.049
+            ],
+            "hand_l": [
+              0.074,
+              1.086,
+              0.361
+            ],
+            "hand_r": [
+              -0.074,
+              1.086,
+              0.361
+            ],
+            "shin_l": [
+              0.156,
+              0.431,
+              0.241
+            ],
+            "shin_r": [
+              -0.156,
+              0.431,
+              0.241
+            ],
+            "foot_l": [
+              0.147,
+              0.062,
+              0.089
+            ]
+          }
+        },
+        "peak": {
+          "exerciseId": "dumbbell_goblet_squat",
+          "progress": 0.5,
+          "phaseIndex": 2,
+          "cameraPreset": "front",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              0.954,
+              0.27
+            ],
+            "pelvis": [
+              0,
+              0.482,
+              -0.121
+            ],
+            "spine_02": [
+              0,
+              0.534,
+              -0.002
+            ],
+            "hand_l": [
+              0.075,
+              0.706,
+              0.384
+            ],
+            "hand_r": [
+              -0.075,
+              0.706,
+              0.384
+            ],
+            "shin_l": [
+              0.208,
+              0.403,
+              0.287
+            ],
+            "shin_r": [
+              -0.208,
+              0.403,
+              0.287
+            ],
+            "foot_l": [
+              0.147,
+              0.062,
+              0.088
+            ]
+          }
+        },
+        "return": {
+          "exerciseId": "dumbbell_goblet_squat",
+          "progress": 0.76,
+          "phaseIndex": 3,
+          "cameraPreset": "front",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              1.426,
+              0.203
+            ],
+            "pelvis": [
+              0,
+              0.855,
+              -0.033
+            ],
+            "spine_02": [
+              0,
+              0.94,
+              0.065
+            ],
+            "hand_l": [
+              0.075,
+              1.161,
+              0.347
+            ],
+            "hand_r": [
+              -0.075,
+              1.161,
+              0.347
+            ],
+            "shin_l": [
+              0.137,
+              0.442,
+              0.21
+            ],
+            "shin_r": [
+              -0.137,
+              0.442,
+              0.21
+            ],
+            "foot_l": [
+              0.147,
+              0.062,
+              0.089
+            ]
+          }
+        },
+        "seam": {
+          "exerciseId": "dumbbell_goblet_squat",
+          "progress": 0.98,
+          "phaseIndex": 3,
+          "cameraPreset": "front",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              1.548,
+              0.11
+            ],
+            "pelvis": [
+              0,
+              0.926,
+              0.052
+            ],
+            "spine_02": [
+              0,
+              1.04,
+              0.114
+            ],
+            "hand_l": [
+              0.083,
+              1.273,
+              0.287
+            ],
+            "hand_r": [
+              -0.083,
+              1.273,
+              0.287
+            ],
+            "shin_l": [
+              0.112,
+              0.459,
+              0.112
+            ],
+            "shin_r": [
+              -0.112,
+              0.459,
+              0.112
+            ],
+            "foot_l": [
+              0.147,
+              0.062,
+              0.089
+            ]
+          }
+        }
+      },
+      "side": {
+        "start": {
+          "exerciseId": "dumbbell_goblet_squat",
+          "progress": 0.04,
+          "phaseIndex": 0,
+          "cameraPreset": "side",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              1.548,
+              0.111
+            ],
+            "pelvis": [
+              0,
+              0.926,
+              0.048
+            ],
+            "spine_02": [
+              0,
+              1.04,
+              0.111
+            ],
+            "hand_l": [
+              0.083,
+              1.273,
+              0.287
+            ],
+            "hand_r": [
+              -0.083,
+              1.273,
+              0.287
+            ],
+            "shin_l": [
+              0.112,
+              0.459,
+              0.111
+            ],
+            "shin_r": [
+              -0.112,
+              0.459,
+              0.111
+            ],
+            "foot_l": [
+              0.147,
+              0.062,
+              0.089
+            ]
+          }
+        },
+        "mid1": {
+          "exerciseId": "dumbbell_goblet_squat",
+          "progress": 0.25,
+          "phaseIndex": 1,
+          "cameraPreset": "side",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              1.347,
+              0.225
+            ],
+            "pelvis": [
+              0,
+              0.797,
+              -0.056
+            ],
+            "spine_02": [
+              0,
+              0.874,
+              0.049
+            ],
+            "hand_l": [
+              0.074,
+              1.086,
+              0.361
+            ],
+            "hand_r": [
+              -0.074,
+              1.086,
+              0.361
+            ],
+            "shin_l": [
+              0.156,
+              0.431,
+              0.241
+            ],
+            "shin_r": [
+              -0.156,
+              0.431,
+              0.241
+            ],
+            "foot_l": [
+              0.147,
+              0.062,
+              0.089
+            ]
+          }
+        },
+        "peak": {
+          "exerciseId": "dumbbell_goblet_squat",
+          "progress": 0.5,
+          "phaseIndex": 2,
+          "cameraPreset": "side",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              0.954,
+              0.27
+            ],
+            "pelvis": [
+              0,
+              0.482,
+              -0.121
+            ],
+            "spine_02": [
+              0,
+              0.534,
+              -0.002
+            ],
+            "hand_l": [
+              0.075,
+              0.706,
+              0.384
+            ],
+            "hand_r": [
+              -0.075,
+              0.706,
+              0.384
+            ],
+            "shin_l": [
+              0.208,
+              0.403,
+              0.287
+            ],
+            "shin_r": [
+              -0.208,
+              0.403,
+              0.287
+            ],
+            "foot_l": [
+              0.147,
+              0.062,
+              0.088
+            ]
+          }
+        },
+        "return": {
+          "exerciseId": "dumbbell_goblet_squat",
+          "progress": 0.76,
+          "phaseIndex": 3,
+          "cameraPreset": "side",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              1.426,
+              0.203
+            ],
+            "pelvis": [
+              0,
+              0.855,
+              -0.033
+            ],
+            "spine_02": [
+              0,
+              0.94,
+              0.065
+            ],
+            "hand_l": [
+              0.075,
+              1.161,
+              0.347
+            ],
+            "hand_r": [
+              -0.075,
+              1.161,
+              0.347
+            ],
+            "shin_l": [
+              0.137,
+              0.442,
+              0.21
+            ],
+            "shin_r": [
+              -0.137,
+              0.442,
+              0.21
+            ],
+            "foot_l": [
+              0.147,
+              0.062,
+              0.089
+            ]
+          }
+        },
+        "seam": {
+          "exerciseId": "dumbbell_goblet_squat",
+          "progress": 0.98,
+          "phaseIndex": 3,
+          "cameraPreset": "side",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              1.548,
+              0.11
+            ],
+            "pelvis": [
+              0,
+              0.926,
+              0.052
+            ],
+            "spine_02": [
+              0,
+              1.04,
+              0.114
+            ],
+            "hand_l": [
+              0.083,
+              1.273,
+              0.287
+            ],
+            "hand_r": [
+              -0.083,
+              1.273,
+              0.287
+            ],
+            "shin_l": [
+              0.112,
+              0.459,
+              0.112
+            ],
+            "shin_r": [
+              -0.112,
+              0.459,
+              0.112
+            ],
+            "foot_l": [
+              0.147,
+              0.062,
+              0.089
+            ]
+          }
+        }
+      }
+    }
+  },
+  "gluteCycles": {
+    "desktop_1280x800": {
+      "viewport": "1280x800",
+      "front": {
+        "start": {
+          "exerciseId": "glute_bridge",
+          "progress": 0.04,
+          "phaseIndex": 0,
+          "cameraPreset": "front",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              0.119,
+              -1.389
+            ],
+            "pelvis": [
+              0,
+              0.108,
+              -0.764
+            ],
+            "spine_02": [
+              0,
+              0.149,
+              -0.887
+            ],
+            "hand_l": [
+              0.245,
+              0.032,
+              -0.713
+            ],
+            "hand_r": [
+              -0.245,
+              0.032,
+              -0.713
+            ],
+            "shin_l": [
+              0.102,
+              0.456,
+              -0.43
+            ],
+            "shin_r": [
+              -0.102,
+              0.456,
+              -0.43
+            ],
+            "foot_l": [
+              0.085,
+              0.062,
+              -0.364
+            ]
+          }
+        },
+        "mid1": {
+          "exerciseId": "glute_bridge",
+          "progress": 0.25,
+          "phaseIndex": 1,
+          "cameraPreset": "front",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              0.096,
+              -1.397
+            ],
+            "pelvis": [
+              0,
+              0.166,
+              -0.775
+            ],
+            "spine_02": [
+              0,
+              0.191,
+              -0.903
+            ],
+            "hand_l": [
+              0.247,
+              0.031,
+              -0.72
+            ],
+            "hand_r": [
+              -0.247,
+              0.031,
+              -0.72
+            ],
+            "shin_l": [
+              0.1,
+              0.459,
+              -0.398
+            ],
+            "shin_r": [
+              -0.1,
+              0.459,
+              -0.398
+            ],
+            "foot_l": [
+              0.085,
+              0.061,
+              -0.364
+            ]
+          }
+        },
+        "peak": {
+          "exerciseId": "glute_bridge",
+          "progress": 0.5,
+          "phaseIndex": 2,
+          "cameraPreset": "front",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              0.069,
+              -1.397
+            ],
+            "pelvis": [
+              0,
+              0.236,
+              -0.795
+            ],
+            "spine_02": [
+              0,
+              0.24,
+              -0.925
+            ],
+            "hand_l": [
+              0.249,
+              0.03,
+              -0.723
+            ],
+            "hand_r": [
+              -0.25,
+              0.03,
+              -0.723
+            ],
+            "shin_l": [
+              0.098,
+              0.46,
+              -0.385
+            ],
+            "shin_r": [
+              -0.098,
+              0.46,
+              -0.385
+            ],
+            "foot_l": [
+              0.084,
+              0.061,
+              -0.364
+            ]
+          }
+        },
+        "return": {
+          "exerciseId": "glute_bridge",
+          "progress": 0.76,
+          "phaseIndex": 3,
+          "cameraPreset": "front",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              0.091,
+              -1.397
+            ],
+            "pelvis": [
+              0,
+              0.179,
+              -0.779
+            ],
+            "spine_02": [
+              0,
+              0.2,
+              -0.907
+            ],
+            "hand_l": [
+              0.247,
+              0.031,
+              -0.721
+            ],
+            "hand_r": [
+              -0.247,
+              0.031,
+              -0.721
+            ],
+            "shin_l": [
+              0.1,
+              0.459,
+              -0.394
+            ],
+            "shin_r": [
+              -0.1,
+              0.459,
+              -0.394
+            ],
+            "foot_l": [
+              0.085,
+              0.061,
+              -0.364
+            ]
+          }
+        },
+        "seam": {
+          "exerciseId": "glute_bridge",
+          "progress": 0.98,
+          "phaseIndex": 3,
+          "cameraPreset": "front",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              0.119,
+              -1.389
+            ],
+            "pelvis": [
+              0,
+              0.108,
+              -0.764
+            ],
+            "spine_02": [
+              0,
+              0.149,
+              -0.887
+            ],
+            "hand_l": [
+              0.245,
+              0.032,
+              -0.713
+            ],
+            "hand_r": [
+              -0.245,
+              0.032,
+              -0.713
+            ],
+            "shin_l": [
+              0.102,
+              0.456,
+              -0.43
+            ],
+            "shin_r": [
+              -0.102,
+              0.456,
+              -0.43
+            ],
+            "foot_l": [
+              0.085,
+              0.062,
+              -0.364
+            ]
+          }
+        }
+      },
+      "side": {
+        "start": {
+          "exerciseId": "glute_bridge",
+          "progress": 0.04,
+          "phaseIndex": 0,
+          "cameraPreset": "side",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              0.119,
+              -1.389
+            ],
+            "pelvis": [
+              0,
+              0.108,
+              -0.764
+            ],
+            "spine_02": [
+              0,
+              0.149,
+              -0.887
+            ],
+            "hand_l": [
+              0.245,
+              0.032,
+              -0.713
+            ],
+            "hand_r": [
+              -0.245,
+              0.032,
+              -0.713
+            ],
+            "shin_l": [
+              0.102,
+              0.456,
+              -0.43
+            ],
+            "shin_r": [
+              -0.102,
+              0.456,
+              -0.43
+            ],
+            "foot_l": [
+              0.085,
+              0.062,
+              -0.364
+            ]
+          }
+        },
+        "mid1": {
+          "exerciseId": "glute_bridge",
+          "progress": 0.25,
+          "phaseIndex": 1,
+          "cameraPreset": "side",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              0.096,
+              -1.397
+            ],
+            "pelvis": [
+              0,
+              0.166,
+              -0.775
+            ],
+            "spine_02": [
+              0,
+              0.191,
+              -0.903
+            ],
+            "hand_l": [
+              0.247,
+              0.031,
+              -0.72
+            ],
+            "hand_r": [
+              -0.247,
+              0.031,
+              -0.72
+            ],
+            "shin_l": [
+              0.1,
+              0.459,
+              -0.398
+            ],
+            "shin_r": [
+              -0.1,
+              0.459,
+              -0.398
+            ],
+            "foot_l": [
+              0.085,
+              0.061,
+              -0.364
+            ]
+          }
+        },
+        "peak": {
+          "exerciseId": "glute_bridge",
+          "progress": 0.5,
+          "phaseIndex": 2,
+          "cameraPreset": "side",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              0.069,
+              -1.397
+            ],
+            "pelvis": [
+              0,
+              0.236,
+              -0.795
+            ],
+            "spine_02": [
+              0,
+              0.24,
+              -0.925
+            ],
+            "hand_l": [
+              0.249,
+              0.03,
+              -0.723
+            ],
+            "hand_r": [
+              -0.25,
+              0.03,
+              -0.723
+            ],
+            "shin_l": [
+              0.098,
+              0.46,
+              -0.385
+            ],
+            "shin_r": [
+              -0.098,
+              0.46,
+              -0.385
+            ],
+            "foot_l": [
+              0.084,
+              0.061,
+              -0.364
+            ]
+          }
+        },
+        "return": {
+          "exerciseId": "glute_bridge",
+          "progress": 0.76,
+          "phaseIndex": 3,
+          "cameraPreset": "side",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              0.091,
+              -1.397
+            ],
+            "pelvis": [
+              0,
+              0.179,
+              -0.779
+            ],
+            "spine_02": [
+              0,
+              0.2,
+              -0.907
+            ],
+            "hand_l": [
+              0.247,
+              0.031,
+              -0.721
+            ],
+            "hand_r": [
+              -0.247,
+              0.031,
+              -0.721
+            ],
+            "shin_l": [
+              0.1,
+              0.459,
+              -0.394
+            ],
+            "shin_r": [
+              -0.1,
+              0.459,
+              -0.394
+            ],
+            "foot_l": [
+              0.085,
+              0.061,
+              -0.364
+            ]
+          }
+        },
+        "seam": {
+          "exerciseId": "glute_bridge",
+          "progress": 0.98,
+          "phaseIndex": 3,
+          "cameraPreset": "side",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              0.119,
+              -1.389
+            ],
+            "pelvis": [
+              0,
+              0.108,
+              -0.764
+            ],
+            "spine_02": [
+              0,
+              0.149,
+              -0.887
+            ],
+            "hand_l": [
+              0.245,
+              0.032,
+              -0.713
+            ],
+            "hand_r": [
+              -0.245,
+              0.032,
+              -0.713
+            ],
+            "shin_l": [
+              0.102,
+              0.456,
+              -0.43
+            ],
+            "shin_r": [
+              -0.102,
+              0.456,
+              -0.43
+            ],
+            "foot_l": [
+              0.085,
+              0.062,
+              -0.364
+            ]
+          }
+        }
+      }
+    },
+    "mobile_390x844": {
+      "viewport": "390x844",
+      "front": {
+        "start": {
+          "exerciseId": "glute_bridge",
+          "progress": 0.04,
+          "phaseIndex": 0,
+          "cameraPreset": "front",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              0.119,
+              -1.389
+            ],
+            "pelvis": [
+              0,
+              0.108,
+              -0.764
+            ],
+            "spine_02": [
+              0,
+              0.149,
+              -0.887
+            ],
+            "hand_l": [
+              0.245,
+              0.032,
+              -0.713
+            ],
+            "hand_r": [
+              -0.245,
+              0.032,
+              -0.713
+            ],
+            "shin_l": [
+              0.102,
+              0.456,
+              -0.43
+            ],
+            "shin_r": [
+              -0.102,
+              0.456,
+              -0.43
+            ],
+            "foot_l": [
+              0.085,
+              0.062,
+              -0.364
+            ]
+          }
+        },
+        "mid1": {
+          "exerciseId": "glute_bridge",
+          "progress": 0.25,
+          "phaseIndex": 1,
+          "cameraPreset": "front",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              0.096,
+              -1.397
+            ],
+            "pelvis": [
+              0,
+              0.166,
+              -0.775
+            ],
+            "spine_02": [
+              0,
+              0.191,
+              -0.903
+            ],
+            "hand_l": [
+              0.247,
+              0.031,
+              -0.72
+            ],
+            "hand_r": [
+              -0.247,
+              0.031,
+              -0.72
+            ],
+            "shin_l": [
+              0.1,
+              0.459,
+              -0.398
+            ],
+            "shin_r": [
+              -0.1,
+              0.459,
+              -0.398
+            ],
+            "foot_l": [
+              0.085,
+              0.061,
+              -0.364
+            ]
+          }
+        },
+        "peak": {
+          "exerciseId": "glute_bridge",
+          "progress": 0.5,
+          "phaseIndex": 2,
+          "cameraPreset": "front",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              0.069,
+              -1.397
+            ],
+            "pelvis": [
+              0,
+              0.236,
+              -0.795
+            ],
+            "spine_02": [
+              0,
+              0.24,
+              -0.925
+            ],
+            "hand_l": [
+              0.249,
+              0.03,
+              -0.723
+            ],
+            "hand_r": [
+              -0.25,
+              0.03,
+              -0.723
+            ],
+            "shin_l": [
+              0.098,
+              0.46,
+              -0.385
+            ],
+            "shin_r": [
+              -0.098,
+              0.46,
+              -0.385
+            ],
+            "foot_l": [
+              0.084,
+              0.061,
+              -0.364
+            ]
+          }
+        },
+        "return": {
+          "exerciseId": "glute_bridge",
+          "progress": 0.76,
+          "phaseIndex": 3,
+          "cameraPreset": "front",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              0.091,
+              -1.397
+            ],
+            "pelvis": [
+              0,
+              0.179,
+              -0.779
+            ],
+            "spine_02": [
+              0,
+              0.2,
+              -0.907
+            ],
+            "hand_l": [
+              0.247,
+              0.031,
+              -0.721
+            ],
+            "hand_r": [
+              -0.247,
+              0.031,
+              -0.721
+            ],
+            "shin_l": [
+              0.1,
+              0.459,
+              -0.394
+            ],
+            "shin_r": [
+              -0.1,
+              0.459,
+              -0.394
+            ],
+            "foot_l": [
+              0.085,
+              0.061,
+              -0.364
+            ]
+          }
+        },
+        "seam": {
+          "exerciseId": "glute_bridge",
+          "progress": 0.98,
+          "phaseIndex": 3,
+          "cameraPreset": "front",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              0.119,
+              -1.389
+            ],
+            "pelvis": [
+              0,
+              0.108,
+              -0.764
+            ],
+            "spine_02": [
+              0,
+              0.149,
+              -0.887
+            ],
+            "hand_l": [
+              0.245,
+              0.032,
+              -0.713
+            ],
+            "hand_r": [
+              -0.245,
+              0.032,
+              -0.713
+            ],
+            "shin_l": [
+              0.102,
+              0.456,
+              -0.43
+            ],
+            "shin_r": [
+              -0.102,
+              0.456,
+              -0.43
+            ],
+            "foot_l": [
+              0.085,
+              0.062,
+              -0.364
+            ]
+          }
+        }
+      },
+      "side": {
+        "start": {
+          "exerciseId": "glute_bridge",
+          "progress": 0.04,
+          "phaseIndex": 0,
+          "cameraPreset": "side",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              0.119,
+              -1.389
+            ],
+            "pelvis": [
+              0,
+              0.108,
+              -0.764
+            ],
+            "spine_02": [
+              0,
+              0.149,
+              -0.887
+            ],
+            "hand_l": [
+              0.245,
+              0.032,
+              -0.713
+            ],
+            "hand_r": [
+              -0.245,
+              0.032,
+              -0.713
+            ],
+            "shin_l": [
+              0.102,
+              0.456,
+              -0.43
+            ],
+            "shin_r": [
+              -0.102,
+              0.456,
+              -0.43
+            ],
+            "foot_l": [
+              0.085,
+              0.062,
+              -0.364
+            ]
+          }
+        },
+        "mid1": {
+          "exerciseId": "glute_bridge",
+          "progress": 0.25,
+          "phaseIndex": 1,
+          "cameraPreset": "side",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              0.096,
+              -1.397
+            ],
+            "pelvis": [
+              0,
+              0.166,
+              -0.775
+            ],
+            "spine_02": [
+              0,
+              0.191,
+              -0.903
+            ],
+            "hand_l": [
+              0.247,
+              0.031,
+              -0.72
+            ],
+            "hand_r": [
+              -0.247,
+              0.031,
+              -0.72
+            ],
+            "shin_l": [
+              0.1,
+              0.459,
+              -0.398
+            ],
+            "shin_r": [
+              -0.1,
+              0.459,
+              -0.398
+            ],
+            "foot_l": [
+              0.085,
+              0.061,
+              -0.364
+            ]
+          }
+        },
+        "peak": {
+          "exerciseId": "glute_bridge",
+          "progress": 0.5,
+          "phaseIndex": 2,
+          "cameraPreset": "side",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              0.069,
+              -1.397
+            ],
+            "pelvis": [
+              0,
+              0.236,
+              -0.795
+            ],
+            "spine_02": [
+              0,
+              0.24,
+              -0.925
+            ],
+            "hand_l": [
+              0.249,
+              0.03,
+              -0.723
+            ],
+            "hand_r": [
+              -0.25,
+              0.03,
+              -0.723
+            ],
+            "shin_l": [
+              0.098,
+              0.46,
+              -0.385
+            ],
+            "shin_r": [
+              -0.098,
+              0.46,
+              -0.385
+            ],
+            "foot_l": [
+              0.084,
+              0.061,
+              -0.364
+            ]
+          }
+        },
+        "return": {
+          "exerciseId": "glute_bridge",
+          "progress": 0.76,
+          "phaseIndex": 3,
+          "cameraPreset": "side",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              0.091,
+              -1.397
+            ],
+            "pelvis": [
+              0,
+              0.179,
+              -0.779
+            ],
+            "spine_02": [
+              0,
+              0.2,
+              -0.907
+            ],
+            "hand_l": [
+              0.247,
+              0.031,
+              -0.721
+            ],
+            "hand_r": [
+              -0.247,
+              0.031,
+              -0.721
+            ],
+            "shin_l": [
+              0.1,
+              0.459,
+              -0.394
+            ],
+            "shin_r": [
+              -0.1,
+              0.459,
+              -0.394
+            ],
+            "foot_l": [
+              0.085,
+              0.061,
+              -0.364
+            ]
+          }
+        },
+        "seam": {
+          "exerciseId": "glute_bridge",
+          "progress": 0.98,
+          "phaseIndex": 3,
+          "cameraPreset": "side",
+          "heatViewMode": "effort",
+          "isMistake": false,
+          "activeMistakeId": null,
+          "focusedMuscleIds": [],
+          "visibleRiskMarkers": [],
+          "keyBones": {
+            "head": [
+              0,
+              0.119,
+              -1.389
+            ],
+            "pelvis": [
+              0,
+              0.108,
+              -0.764
+            ],
+            "spine_02": [
+              0,
+              0.149,
+              -0.887
+            ],
+            "hand_l": [
+              0.245,
+              0.032,
+              -0.713
+            ],
+            "hand_r": [
+              -0.245,
+              0.032,
+              -0.713
+            ],
+            "shin_l": [
+              0.102,
+              0.456,
+              -0.43
+            ],
+            "shin_r": [
+              -0.102,
+              0.456,
+              -0.43
+            ],
+            "foot_l": [
+              0.085,
+              0.062,
+              -0.364
+            ]
+          }
+        }
+      }
+    }
+  },
+  "forearmPlank": {
+    "desktop_1280x800": {
+      "correct": {
+        "exerciseId": "forearm_plank",
+        "progress": 0,
+        "phaseIndex": 0,
+        "cameraPreset": "side",
+        "heatViewMode": "effort",
+        "isMistake": false,
+        "activeMistakeId": null,
+        "focusedMuscleIds": [],
+        "visibleRiskMarkers": [],
+        "keyBones": {
+          "head": [
+            0,
+            0.31,
+            1.48
+          ],
+          "pelvis": [
+            0,
+            0.302,
+            0.853
+          ],
+          "spine_02": [
+            0,
+            0.259,
+            0.976
+          ],
+          "hand_l": [
+            0.213,
+            0.046,
+            1.546
+          ],
+          "hand_r": [
+            -0.213,
+            0.046,
+            1.546
+          ],
+          "shin_l": [
+            0.062,
+            0.202,
+            0.397
+          ],
+          "shin_r": [
+            -0.062,
+            0.202,
+            0.397
+          ],
+          "foot_l": [
+            0.046,
+            0.151,
+            0.001
+          ]
+        }
+      },
+      "hip_sag": {
+        "exerciseId": "forearm_plank",
+        "progress": 0,
+        "phaseIndex": 0,
+        "cameraPreset": "side",
+        "heatViewMode": "effort",
+        "isMistake": true,
+        "activeMistakeId": "hip_sag",
+        "focusedMuscleIds": [],
+        "visibleRiskMarkers": [
+          {
+            "joint": "spine_01",
+            "pos": [
+              0,
+              0.178,
+              0.911
+            ]
+          },
+          {
+            "joint": "spine_02",
+            "pos": [
+              0,
+              0.171,
+              0.977
+            ]
+          }
+        ],
+        "keyBones": {
+          "head": [
+            0,
+            0.362,
+            1.446
+          ],
+          "pelvis": [
+            0,
+            0.207,
+            0.853
+          ],
+          "spine_02": [
+            0,
+            0.171,
+            0.977
+          ],
+          "hand_l": [
+            0.212,
+            0.048,
+            1.518
+          ],
+          "hand_r": [
+            -0.212,
+            0.048,
+            1.518
+          ],
+          "shin_l": [
+            0.089,
+            0.158,
+            0.393
+          ],
+          "shin_r": [
+            -0.089,
+            0.158,
+            0.393
+          ],
+          "foot_l": [
+            0.1,
+            0.156,
+            -0.007
+          ]
+        }
+      },
+      "head_drop": {
+        "exerciseId": "forearm_plank",
+        "progress": 0,
+        "phaseIndex": 0,
+        "cameraPreset": "side",
+        "heatViewMode": "effort",
+        "isMistake": true,
+        "activeMistakeId": "head_drop",
+        "focusedMuscleIds": [],
+        "visibleRiskMarkers": [
+          {
+            "joint": "neck_01",
+            "pos": [
+              0,
+              0.298,
+              1.367
+            ]
+          },
+          {
+            "joint": "head",
+            "pos": [
+              0,
+              0.257,
+              1.474
+            ]
+          }
+        ],
+        "keyBones": {
+          "head": [
+            0,
+            0.257,
+            1.474
+          ],
+          "pelvis": [
+            0,
+            0.302,
+            0.853
+          ],
+          "spine_02": [
+            0,
+            0.259,
+            0.976
+          ],
+          "hand_l": [
+            0.213,
+            0.046,
+            1.546
+          ],
+          "hand_r": [
+            -0.213,
+            0.046,
+            1.546
+          ],
+          "shin_l": [
+            0.062,
+            0.202,
+            0.397
+          ],
+          "shin_r": [
+            -0.062,
+            0.202,
+            0.397
+          ],
+          "foot_l": [
+            0.046,
+            0.151,
+            0.001
+          ]
+        }
+      }
+    },
+    "mobile_390x844": {
+      "correct": {
+        "exerciseId": "forearm_plank",
+        "progress": 0,
+        "phaseIndex": 0,
+        "cameraPreset": "side",
+        "heatViewMode": "effort",
+        "isMistake": false,
+        "activeMistakeId": null,
+        "focusedMuscleIds": [],
+        "visibleRiskMarkers": [],
+        "keyBones": {
+          "head": [
+            0,
+            0.31,
+            1.48
+          ],
+          "pelvis": [
+            0,
+            0.302,
+            0.853
+          ],
+          "spine_02": [
+            0,
+            0.259,
+            0.976
+          ],
+          "hand_l": [
+            0.213,
+            0.046,
+            1.546
+          ],
+          "hand_r": [
+            -0.213,
+            0.046,
+            1.546
+          ],
+          "shin_l": [
+            0.062,
+            0.202,
+            0.397
+          ],
+          "shin_r": [
+            -0.062,
+            0.202,
+            0.397
+          ],
+          "foot_l": [
+            0.046,
+            0.151,
+            0.001
+          ]
+        }
+      },
+      "hip_sag": {
+        "exerciseId": "forearm_plank",
+        "progress": 0,
+        "phaseIndex": 0,
+        "cameraPreset": "side",
+        "heatViewMode": "effort",
+        "isMistake": true,
+        "activeMistakeId": "hip_sag",
+        "focusedMuscleIds": [],
+        "visibleRiskMarkers": [
+          {
+            "joint": "spine_01",
+            "pos": [
+              0,
+              0.178,
+              0.911
+            ]
+          },
+          {
+            "joint": "spine_02",
+            "pos": [
+              0,
+              0.171,
+              0.977
+            ]
+          }
+        ],
+        "keyBones": {
+          "head": [
+            0,
+            0.362,
+            1.446
+          ],
+          "pelvis": [
+            0,
+            0.207,
+            0.853
+          ],
+          "spine_02": [
+            0,
+            0.171,
+            0.977
+          ],
+          "hand_l": [
+            0.212,
+            0.048,
+            1.518
+          ],
+          "hand_r": [
+            -0.212,
+            0.048,
+            1.518
+          ],
+          "shin_l": [
+            0.089,
+            0.158,
+            0.393
+          ],
+          "shin_r": [
+            -0.089,
+            0.158,
+            0.393
+          ],
+          "foot_l": [
+            0.1,
+            0.156,
+            -0.007
+          ]
+        }
+      },
+      "head_drop": {
+        "exerciseId": "forearm_plank",
+        "progress": 0,
+        "phaseIndex": 0,
+        "cameraPreset": "side",
+        "heatViewMode": "effort",
+        "isMistake": true,
+        "activeMistakeId": "head_drop",
+        "focusedMuscleIds": [],
+        "visibleRiskMarkers": [
+          {
+            "joint": "neck_01",
+            "pos": [
+              0,
+              0.298,
+              1.367
+            ]
+          },
+          {
+            "joint": "head",
+            "pos": [
+              0,
+              0.257,
+              1.474
+            ]
+          }
+        ],
+        "keyBones": {
+          "head": [
+            0,
+            0.257,
+            1.474
+          ],
+          "pelvis": [
+            0,
+            0.302,
+            0.853
+          ],
+          "spine_02": [
+            0,
+            0.259,
+            0.976
+          ],
+          "hand_l": [
+            0.213,
+            0.046,
+            1.546
+          ],
+          "hand_r": [
+            -0.213,
+            0.046,
+            1.546
+          ],
+          "shin_l": [
+            0.062,
+            0.202,
+            0.397
+          ],
+          "shin_r": [
+            -0.062,
+            0.202,
+            0.397
+          ],
+          "foot_l": [
+            0.046,
+            0.151,
+            0.001
+          ]
+        }
+      }
+    }
+  },
+  "steamBenchmark": {
+    "steadyStateDatasetOmitsIntervals": true,
+    "slowFrameFilterRemoved": true,
+    "desktop_1280x800": {
+      "off": {
+        "pilotEligible": true,
+        "steamEnabled": false,
+        "steamActive": false,
+        "steamPointsVisible": false,
+        "steamParticles": 0,
+        "drawCalls": 9,
+        "isPlaying": true,
+        "isScrubbing": false,
+        "isXray": false,
+        "isMistake": false,
+        "reducedMotion": false,
+        "frameSamples": 180,
+        "p50Ms": 16.7,
+        "p95Ms": 16.9,
+        "maxMs": 17.6,
+        "recentIntervalsMs": [
+          16.7,
+          16.7,
+          16.7,
+          16.5,
+          16.7,
+          16.7,
+          16.7,
+          16.5,
+          16.8,
+          16.8,
+          16.6,
+          16.5,
+          16.7,
+          16.6,
+          16.8,
+          16.7,
+          16.6,
+          16.7,
+          16.8,
+          16.5,
+          16.7,
+          16.7,
+          16.7,
+          16.6,
+          16.7,
+          16.7,
+          16.7,
+          16.5,
+          16.8,
+          16.5,
+          16.8,
+          16.7,
+          16.7,
+          16.6,
+          17.1,
+          16.2,
+          16.7,
+          16.6,
+          16.8,
+          16.6,
+          16.7,
+          16.9,
+          16.7,
+          16.3,
+          16.7,
+          16.7,
+          16.7,
+          16.6,
+          16.8,
+          16.6,
+          16.8,
+          16.5,
+          16.7,
+          16.6,
+          16.8,
+          16.7,
+          16.5,
+          16.7,
+          16.8,
+          16.7,
+          16.5,
+          16.5,
+          16.9,
+          16.6,
+          16.7,
+          16.6,
+          17,
+          16.3,
+          16.8,
+          16.7,
+          16.5,
+          16.6,
+          16.8,
+          16.7,
+          16.8,
+          16.5,
+          16.7,
+          16.7,
+          16.6,
+          16.7,
+          16.7,
+          16.7,
+          16.7,
+          16.6,
+          16.7,
+          16.6,
+          16.8,
+          16.5,
+          16.6,
+          16.7,
+          16.8,
+          16.5,
+          16.7,
+          16.7,
+          16.7,
+          16.7,
+          16.6,
+          16.7,
+          16.8,
+          16.6,
+          16.6,
+          17,
+          16.3,
+          16.6,
+          16.7,
+          16.7,
+          16.8,
+          16.5,
+          16.8,
+          16.6,
+          16.8,
+          16.6,
+          16.7,
+          16.7,
+          16.7,
+          16.5,
+          16.7,
+          16.6,
+          16.7,
+          16.6,
+          16.9,
+          16.6,
+          16.7,
+          16.7,
+          16.5,
+          16.7,
+          16.7,
+          16.5,
+          16.8,
+          16.6,
+          16.7,
+          16.8,
+          16.6,
+          16.6,
+          16.7,
+          16.7,
+          16.6,
+          16.8,
+          16.8,
+          16.4,
+          16.7,
+          16.8,
+          16.7,
+          16.4,
+          16.7,
+          17.1,
+          16.5,
+          16.5,
+          16.6,
+          16.7,
+          16.7,
+          16.6,
+          16.8,
+          16.7,
+          16.6,
+          16.5,
+          16.9,
+          16.7,
+          16.6,
+          16.5,
+          16.8,
+          16.6,
+          17,
+          16.3,
+          16.8,
+          16.7,
+          16.5,
+          16.7,
+          16.8,
+          16.6,
+          16.6,
+          16.7,
+          16.7,
+          16.5,
+          16.8,
+          16.5,
+          17.6,
+          15.9,
+          16.7,
+          16.6
+        ]
+      },
+      "on": {
+        "pilotEligible": true,
+        "steamEnabled": true,
+        "steamActive": true,
+        "steamPointsVisible": true,
+        "steamParticles": 45,
+        "drawCalls": 10,
+        "isPlaying": true,
+        "isScrubbing": false,
+        "isXray": false,
+        "isMistake": false,
+        "reducedMotion": false,
+        "frameSamples": 180,
+        "p50Ms": 16.7,
+        "p95Ms": 16.9,
+        "maxMs": 17.1,
+        "recentIntervalsMs": [
+          16.5,
+          16.7,
+          16.8,
+          16.5,
+          16.8,
+          16.7,
+          16.6,
+          16.7,
+          16.6,
+          16.8,
+          16.5,
+          16.7,
+          16.9,
+          16.4,
+          17,
+          16.4,
+          16.7,
+          16.7,
+          16.7,
+          16.8,
+          16.4,
+          16.9,
+          16.5,
+          16.6,
+          16.8,
+          16.5,
+          16.8,
+          16.6,
+          16.7,
+          16.8,
+          16.7,
+          16.5,
+          16.7,
+          16.6,
+          16.7,
+          16.6,
+          16.7,
+          16.8,
+          16.7,
+          16.5,
+          16.7,
+          16.5,
+          16.9,
+          16.6,
+          16.6,
+          16.8,
+          16.8,
+          16.4,
+          16.8,
+          16.6,
+          16.7,
+          16.5,
+          16.9,
+          16.7,
+          16.8,
+          16.4,
+          16.7,
+          16.6,
+          16.8,
+          16.5,
+          16.9,
+          16.5,
+          16.8,
+          16.7,
+          16.5,
+          16.7,
+          16.8,
+          16.4,
+          16.8,
+          16.7,
+          16.7,
+          16.5,
+          16.9,
+          16.5,
+          16.7,
+          16.8,
+          16.5,
+          16.7,
+          17.1,
+          16.2,
+          16.9,
+          16.5,
+          16.7,
+          16.6,
+          16.9,
+          16.5,
+          16.7,
+          16.5,
+          16.7,
+          16.8,
+          16.8,
+          16.6,
+          16.7,
+          16.7,
+          16.5,
+          16.5,
+          16.7,
+          16.7,
+          16.8,
+          16.4,
+          16.8,
+          16.9,
+          16.7,
+          16.4,
+          16.8,
+          16.9,
+          16.3,
+          16.6,
+          16.9,
+          16.6,
+          16.8,
+          16.7,
+          16.5,
+          16.7,
+          16.7,
+          16.6,
+          16.8,
+          16.6,
+          16.6,
+          16.5,
+          17,
+          16.4,
+          16.8,
+          16.6,
+          16.6,
+          17,
+          16.5,
+          16.5,
+          16.8,
+          16.7,
+          16.6,
+          16.6,
+          16.7,
+          16.6,
+          16.9,
+          16.5,
+          16.6,
+          16.7,
+          16.7,
+          16.6,
+          16.7,
+          16.7,
+          16.6,
+          16.8,
+          16.6,
+          16.6,
+          16.8,
+          16.5,
+          16.7,
+          16.8,
+          16.8,
+          16.4,
+          16.7,
+          16.7,
+          16.7,
+          16.8,
+          16.5,
+          16.7,
+          16.9,
+          16.3,
+          16.7,
+          16.6,
+          16.9,
+          16.5,
+          17.1,
+          16.4,
+          16.7,
+          16.6,
+          16.6,
+          16.7,
+          16.7,
+          16.7,
+          16.7,
+          16.6,
+          16.9,
+          16.3,
+          16.8,
+          16.6,
+          16.7,
+          16.6
+        ]
+      },
+      "drawCallsDelta": 1,
+      "p95DeltaMs": 0,
+      "passCriteria": "drawCallsDelta <= 1 && p95DeltaMs <= 1.0 && frameSamples >= 120"
+    },
+    "mobile_390x844": {
+      "off": {
+        "pilotEligible": true,
+        "steamEnabled": false,
+        "steamActive": false,
+        "steamPointsVisible": false,
+        "steamParticles": 0,
+        "drawCalls": 9,
+        "isPlaying": true,
+        "isScrubbing": false,
+        "isXray": false,
+        "isMistake": false,
+        "reducedMotion": false,
+        "frameSamples": 180,
+        "p50Ms": 16.7,
+        "p95Ms": 17.8,
+        "maxMs": 18.1,
+        "recentIntervalsMs": [
+          16.6,
+          16.9,
+          17.3,
+          15.9,
+          16.6,
+          16.7,
+          16.8,
+          16.7,
+          17.3,
+          16,
+          17.7,
+          15.5,
+          16.7,
+          16.8,
+          16.7,
+          16.6,
+          16.6,
+          16.5,
+          18.1,
+          15.2,
+          16.8,
+          16.7,
+          16.6,
+          16.6,
+          16.9,
+          16.5,
+          17.5,
+          16.1,
+          16.5,
+          16.5,
+          16.8,
+          16.7,
+          16.6,
+          16.7,
+          18.1,
+          15.1,
+          16.9,
+          16.6,
+          16.6,
+          16.7,
+          16.7,
+          16.5,
+          18,
+          15.3,
+          16.8,
+          16.6,
+          16.7,
+          16.7,
+          16.8,
+          16.7,
+          17.7,
+          15.4,
+          16.7,
+          16.7,
+          16.7,
+          16.7,
+          16.9,
+          16.5,
+          17.4,
+          15.7,
+          17,
+          16.6,
+          16.4,
+          16.8,
+          17.1,
+          16.2,
+          17.7,
+          15.6,
+          16.7,
+          16.7,
+          16.6,
+          16.7,
+          16.7,
+          16.6,
+          17.6,
+          15.9,
+          16.6,
+          16.8,
+          16.6,
+          16.5,
+          16.7,
+          16.7,
+          17.6,
+          15.7,
+          16.8,
+          16.6,
+          17.8,
+          15.5,
+          17.4,
+          16,
+          17.6,
+          15.7,
+          16.6,
+          16.8,
+          16.5,
+          16.8,
+          16.6,
+          16.7,
+          17.7,
+          15.8,
+          16.4,
+          16.7,
+          17,
+          16.4,
+          16.9,
+          16.5,
+          17.5,
+          15.7,
+          16.8,
+          16.6,
+          16.6,
+          16.8,
+          16.6,
+          16.5,
+          17.6,
+          15.8,
+          16.6,
+          16.8,
+          16.7,
+          16.7,
+          16.7,
+          16.6,
+          17.8,
+          15.5,
+          16.7,
+          16.7,
+          16.6,
+          16.7,
+          16.7,
+          16.7,
+          18,
+          15.3,
+          16.7,
+          16.6,
+          16.7,
+          16.7,
+          16.6,
+          16.6,
+          17.4,
+          16,
+          16.6,
+          16.7,
+          16.7,
+          16.7,
+          16.8,
+          16.7,
+          17.6,
+          15.8,
+          16.4,
+          16.9,
+          16.7,
+          16.5,
+          16.6,
+          16.7,
+          18,
+          15.3,
+          16.5,
+          16.8,
+          16.6,
+          16.7,
+          16.7,
+          16.7,
+          17.8,
+          15.5,
+          16.8,
+          16.8,
+          16.5,
+          16.6,
+          16.9,
+          16.4,
+          17.9,
+          15.4,
+          16.8,
+          16.7,
+          16.6,
+          16.5,
+          16.9,
+          16.6,
+          17.4,
+          15.9
+        ]
+      },
+      "on": {
+        "pilotEligible": true,
+        "steamEnabled": true,
+        "steamActive": true,
+        "steamPointsVisible": true,
+        "steamParticles": 48,
+        "drawCalls": 10,
+        "isPlaying": true,
+        "isScrubbing": false,
+        "isXray": false,
+        "isMistake": false,
+        "reducedMotion": false,
+        "frameSamples": 180,
+        "p50Ms": 16.7,
+        "p95Ms": 17.8,
+        "maxMs": 18,
+        "recentIntervalsMs": [
+          15.9,
+          16.8,
+          16.7,
+          16.5,
+          16.8,
+          17.6,
+          15.6,
+          16.7,
+          16.7,
+          16.6,
+          16.7,
+          16.8,
+          16.5,
+          17.3,
+          16,
+          16.8,
+          16.6,
+          16.7,
+          16.7,
+          16.5,
+          16.8,
+          17.5,
+          15.8,
+          16.7,
+          16.7,
+          16.7,
+          16.7,
+          16.7,
+          16.5,
+          17.7,
+          15.7,
+          17.3,
+          16.1,
+          16.5,
+          16.7,
+          16.7,
+          16.7,
+          17.5,
+          15.9,
+          16.7,
+          16.6,
+          16.6,
+          16.6,
+          16.8,
+          16.8,
+          18,
+          15.3,
+          16.6,
+          16.6,
+          16.6,
+          16.7,
+          16.6,
+          16.7,
+          17.9,
+          15.4,
+          16.9,
+          16.5,
+          16.8,
+          16.6,
+          16.8,
+          16.4,
+          17.4,
+          16,
+          16.6,
+          16.7,
+          16.8,
+          16.6,
+          16.7,
+          16.6,
+          17.8,
+          15.5,
+          17,
+          16.4,
+          16.8,
+          16.7,
+          16.4,
+          16.7,
+          17.9,
+          15.6,
+          16.5,
+          16.8,
+          16.6,
+          16.6,
+          16.8,
+          16.7,
+          17.7,
+          15.5,
+          16.7,
+          16.7,
+          16.6,
+          16.7,
+          16.6,
+          16.8,
+          17.2,
+          16.1,
+          16.7,
+          16.6,
+          16.8,
+          16.6,
+          16.6,
+          16.6,
+          17.8,
+          15.6,
+          16.6,
+          16.8,
+          16.6,
+          17,
+          16.3,
+          16.7,
+          17.6,
+          15.8,
+          16.7,
+          16.6,
+          16.8,
+          16.6,
+          16.5,
+          16.9,
+          17.6,
+          15.6,
+          16.8,
+          16.4,
+          16.7,
+          16.7,
+          16.8,
+          16.6,
+          17.4,
+          16,
+          16.6,
+          16.7,
+          16.7,
+          16.6,
+          16.7,
+          16.6,
+          17.8,
+          15.6,
+          16.6,
+          16.9,
+          16.4,
+          16.7,
+          16.6,
+          16.9,
+          17.5,
+          15.6,
+          17.1,
+          16.3,
+          17.3,
+          16.2,
+          16.5,
+          16.7,
+          17.8,
+          15.5,
+          16.6,
+          16.8,
+          16.6,
+          16.7,
+          16.6,
+          16.7,
+          17.8,
+          15.7,
+          16.6,
+          16.5,
+          16.9,
+          16.5,
+          16.8,
+          16.7,
+          17.5,
+          15.6,
+          16.9,
+          16.5,
+          16.7,
+          16.9,
+          16.4,
+          16.7,
+          17.8,
+          15.7,
+          16.7,
+          16.5,
+          16.7,
+          16.6,
+          17.1
+        ]
+      },
+      "drawCallsDelta": 1,
+      "p95DeltaMs": 0,
+      "passCriteria": "drawCallsDelta <= 1 && p95DeltaMs <= 1.0 && frameSamples >= 120"
+    }
+  },
+  "steamAutoDismissalProofs": {
+    "1a_pause": {
+      "dismissed": {
+        "pilotEligible": true,
+        "steamEnabled": true,
+        "steamActive": false,
+        "steamPointsVisible": false,
+        "steamParticles": 0,
+        "drawCalls": 9,
+        "isPlaying": false,
+        "isScrubbing": false,
+        "isXray": false,
+        "isMistake": false,
+        "reducedMotion": false,
+        "frameSamples": 13,
+        "p50Ms": 16.6,
+        "p95Ms": 17,
+        "maxMs": 17,
+        "recentIntervalsMs": [
+          16.6,
+          16.6,
+          16.9,
+          16.5,
+          17,
+          16.3,
+          16.6,
+          16.7,
+          17,
+          16.4,
+          16.5,
+          16.8,
+          16.7
+        ]
+      },
+      "resumed": {
+        "pilotEligible": true,
+        "steamEnabled": true,
+        "steamActive": true,
+        "steamPointsVisible": true,
+        "steamParticles": 23,
+        "drawCalls": 10,
+        "isPlaying": true,
+        "isScrubbing": false,
+        "isXray": false,
+        "isMistake": false,
+        "reducedMotion": false,
+        "frameSamples": 20,
+        "p50Ms": 16.7,
+        "p95Ms": 16.9,
+        "maxMs": 16.9,
+        "recentIntervalsMs": [
+          16.6,
+          16.7,
+          16.7,
+          16.6,
+          16.6,
+          16.8,
+          16.6,
+          16.9,
+          16.6,
+          16.6,
+          16.6,
+          16.7,
+          16.7,
+          16.7,
+          16.7,
+          16.7,
+          16.7,
+          16.6,
+          16.5,
+          16.8
+        ]
+      }
+    },
+    "1b_continuous_timeline_scrub": {
+      "dismissed_while_dragging": {
+        "pilotEligible": true,
+        "steamEnabled": true,
+        "steamActive": false,
+        "steamPointsVisible": false,
+        "steamParticles": 0,
+        "drawCalls": 9,
+        "isPlaying": true,
+        "isScrubbing": true,
+        "isXray": false,
+        "isMistake": false,
+        "reducedMotion": false,
+        "frameSamples": 19,
+        "p50Ms": 16.7,
+        "p95Ms": 19.7,
+        "maxMs": 19.7,
+        "recentIntervalsMs": [
+          16,
+          16.9,
+          16.7,
+          16.6,
+          16.7,
+          16.6,
+          19.7,
+          13.5,
+          16.8,
+          16.7,
+          16.7,
+          16.4,
+          16.9,
+          16.5,
+          17,
+          16.4,
+          16.7,
+          16.6,
+          16.7
+        ]
+      },
+      "resumed_after_pointerup": {
+        "pilotEligible": true,
+        "steamEnabled": true,
+        "steamActive": true,
+        "steamPointsVisible": true,
+        "steamParticles": 19,
+        "drawCalls": 10,
+        "isPlaying": true,
+        "isScrubbing": false,
+        "isXray": false,
+        "isMistake": false,
+        "reducedMotion": false,
+        "frameSamples": 21,
+        "p50Ms": 16.7,
+        "p95Ms": 17,
+        "maxMs": 18.3,
+        "recentIntervalsMs": [
+          16.7,
+          16.7,
+          16.6,
+          16.6,
+          16.7,
+          16.7,
+          17,
+          16.5,
+          16.8,
+          16.4,
+          16.7,
+          16.6,
+          16.7,
+          18.3,
+          15.2,
+          16.5,
+          16.7,
+          16.7,
+          16.6,
+          16.6,
+          17
+        ]
+      }
+    },
+    "2_xray": {
+      "dismissed": {
+        "pilotEligible": true,
+        "steamEnabled": true,
+        "steamActive": false,
+        "steamPointsVisible": false,
+        "steamParticles": 0,
+        "drawCalls": 13,
+        "isPlaying": true,
+        "isScrubbing": false,
+        "isXray": true,
+        "isMistake": false,
+        "reducedMotion": false,
+        "frameSamples": 13,
+        "p50Ms": 16.7,
+        "p95Ms": 28.4,
+        "maxMs": 28.4,
+        "recentIntervalsMs": [
+          28.4,
+          2.7,
+          16.9,
+          16.6,
+          16.6,
+          16.6,
+          16.7,
+          17.9,
+          15.4,
+          16.7,
+          16.8,
+          16.5,
+          16.7
+        ]
+      },
+      "resumed": {
+        "pilotEligible": true,
+        "steamEnabled": true,
+        "steamActive": true,
+        "steamPointsVisible": true,
+        "steamParticles": 6,
+        "drawCalls": 10,
+        "isPlaying": true,
+        "isScrubbing": false,
+        "isXray": false,
+        "isMistake": false,
+        "reducedMotion": false,
+        "frameSamples": 20,
+        "p50Ms": 16.6,
+        "p95Ms": 18.2,
+        "maxMs": 18.2,
+        "recentIntervalsMs": [
+          16.4,
+          18.2,
+          15,
+          16.8,
+          16.8,
+          16.5,
+          16.8,
+          16.5,
+          16.8,
+          18,
+          15.4,
+          16.6,
+          16.6,
+          16.6,
+          16.9,
+          16.6,
+          16.7,
+          17.8,
+          15.5,
+          16.6
+        ]
+      }
+    },
+    "3_mistake": {
+      "dismissed": {
+        "pilotEligible": true,
+        "steamEnabled": true,
+        "steamActive": false,
+        "steamPointsVisible": false,
+        "steamParticles": 0,
+        "drawCalls": 11,
+        "isPlaying": true,
+        "isScrubbing": false,
+        "isXray": false,
+        "isMistake": true,
+        "reducedMotion": false,
+        "frameSamples": 13,
+        "p50Ms": 16.6,
+        "p95Ms": 17.7,
+        "maxMs": 17.7,
+        "recentIntervalsMs": [
+          10.1,
+          17,
+          16.6,
+          16.5,
+          17.7,
+          15.8,
+          16.5,
+          17,
+          16.2,
+          16.7,
+          16.6,
+          16.9,
+          16.4
+        ]
+      },
+      "resumed": {
+        "pilotEligible": true,
+        "steamEnabled": true,
+        "steamActive": true,
+        "steamPointsVisible": true,
+        "steamParticles": 6,
+        "drawCalls": 10,
+        "isPlaying": true,
+        "isScrubbing": false,
+        "isXray": false,
+        "isMistake": false,
+        "reducedMotion": false,
+        "frameSamples": 20,
+        "p50Ms": 16.7,
+        "p95Ms": 18.4,
+        "maxMs": 18.4,
+        "recentIntervalsMs": [
+          15.8,
+          15.7,
+          16.7,
+          17,
+          16.4,
+          16.7,
+          18,
+          15.3,
+          16.7,
+          16.8,
+          16.7,
+          16.6,
+          16.5,
+          16.8,
+          18.4,
+          14.7,
+          17,
+          16.4,
+          16.8,
+          16.6
+        ]
+      }
+    },
+    "4_prefers_reduced_motion_cdp": {
+      "before": {
+        "pilotEligible": true,
+        "steamEnabled": true,
+        "steamActive": true,
+        "steamPointsVisible": true,
+        "steamParticles": 6,
+        "drawCalls": 10,
+        "isPlaying": true,
+        "isScrubbing": false,
+        "isXray": false,
+        "isMistake": false,
+        "reducedMotion": false,
+        "frameSamples": 20,
+        "p50Ms": 16.7,
+        "p95Ms": 18.4,
+        "maxMs": 18.4,
+        "recentIntervalsMs": [
+          15.8,
+          15.7,
+          16.7,
+          17,
+          16.4,
+          16.7,
+          18,
+          15.3,
+          16.7,
+          16.8,
+          16.7,
+          16.6,
+          16.5,
+          16.8,
+          18.4,
+          14.7,
+          17,
+          16.4,
+          16.8,
+          16.6
+        ]
+      },
+      "reduced": {
+        "matchMediaReduce": true,
+        "pilotEligible": true,
+        "steamEnabled": true,
+        "steamActive": false,
+        "steamPointsVisible": false,
+        "steamParticles": 0,
+        "drawCalls": 9,
+        "isPlaying": true,
+        "isScrubbing": false,
+        "isXray": false,
+        "isMistake": false,
+        "reducedMotion": true,
+        "frameSamples": 15,
+        "p50Ms": 16.6,
+        "p95Ms": 18.6,
+        "maxMs": 18.6,
+        "recentIntervalsMs": [
+          16,
+          18.6,
+          14.6,
+          16.8,
+          16.4,
+          17,
+          16.4,
+          16.6,
+          16.7,
+          18.6,
+          14.9,
+          17.5,
+          15.8,
+          16.6,
+          16.7
+        ]
+      },
+      "restored": {
+        "matchMediaReduce": false,
+        "pilotEligible": true,
+        "steamEnabled": true,
+        "steamActive": true,
+        "steamPointsVisible": true,
+        "steamParticles": 9,
+        "drawCalls": 10,
+        "isPlaying": true,
+        "isScrubbing": false,
+        "isXray": false,
+        "isMistake": false,
+        "reducedMotion": false,
+        "frameSamples": 20,
+        "p50Ms": 16.6,
+        "p95Ms": 17.9,
+        "maxMs": 17.9,
+        "recentIntervalsMs": [
+          16.1,
+          17.4,
+          15.6,
+          16.6,
+          16.7,
+          16.8,
+          16.7,
+          16.6,
+          16.7,
+          17.7,
+          15.8,
+          16.6,
+          16.6,
+          16.5,
+          16.8,
+          16.5,
+          16.7,
+          17.9,
+          15.5,
+          16.6
+        ]
+      }
+    }
+  },
+  "screenshots": [
+    {
+      "file": "R3_steam_desktop_peak.png",
+      "viewportCss": "1280x800",
+      "scene": "Bodyweight Squat Steam ON peak effort"
+    },
+    {
+      "file": "R3_d_goblet_front_start.png",
+      "viewportCss": "1280x800",
+      "scene": "dumbbell_goblet_squat 1280x800 front start (p=0.04)",
+      "exerciseId": "dumbbell_goblet_squat",
+      "cameraPreset": "front",
+      "phase": "start",
+      "progress": 0.04
+    },
+    {
+      "file": "R3_d_goblet_front_mid1.png",
+      "viewportCss": "1280x800",
+      "scene": "dumbbell_goblet_squat 1280x800 front mid1 (p=0.25)",
+      "exerciseId": "dumbbell_goblet_squat",
+      "cameraPreset": "front",
+      "phase": "mid1",
+      "progress": 0.25
+    },
+    {
+      "file": "R3_d_goblet_front_peak.png",
+      "viewportCss": "1280x800",
+      "scene": "dumbbell_goblet_squat 1280x800 front peak (p=0.5)",
+      "exerciseId": "dumbbell_goblet_squat",
+      "cameraPreset": "front",
+      "phase": "peak",
+      "progress": 0.5
+    },
+    {
+      "file": "R3_d_goblet_front_return.png",
+      "viewportCss": "1280x800",
+      "scene": "dumbbell_goblet_squat 1280x800 front return (p=0.76)",
+      "exerciseId": "dumbbell_goblet_squat",
+      "cameraPreset": "front",
+      "phase": "return",
+      "progress": 0.76
+    },
+    {
+      "file": "R3_d_goblet_front_seam.png",
+      "viewportCss": "1280x800",
+      "scene": "dumbbell_goblet_squat 1280x800 front seam (p=0.98)",
+      "exerciseId": "dumbbell_goblet_squat",
+      "cameraPreset": "front",
+      "phase": "seam",
+      "progress": 0.98
+    },
+    {
+      "file": "R3_d_goblet_side_start.png",
+      "viewportCss": "1280x800",
+      "scene": "dumbbell_goblet_squat 1280x800 side start (p=0.04)",
+      "exerciseId": "dumbbell_goblet_squat",
+      "cameraPreset": "side",
+      "phase": "start",
+      "progress": 0.04
+    },
+    {
+      "file": "R3_d_goblet_side_mid1.png",
+      "viewportCss": "1280x800",
+      "scene": "dumbbell_goblet_squat 1280x800 side mid1 (p=0.25)",
+      "exerciseId": "dumbbell_goblet_squat",
+      "cameraPreset": "side",
+      "phase": "mid1",
+      "progress": 0.25
+    },
+    {
+      "file": "R3_d_goblet_side_peak.png",
+      "viewportCss": "1280x800",
+      "scene": "dumbbell_goblet_squat 1280x800 side peak (p=0.5)",
+      "exerciseId": "dumbbell_goblet_squat",
+      "cameraPreset": "side",
+      "phase": "peak",
+      "progress": 0.5
+    },
+    {
+      "file": "R3_d_goblet_side_return.png",
+      "viewportCss": "1280x800",
+      "scene": "dumbbell_goblet_squat 1280x800 side return (p=0.76)",
+      "exerciseId": "dumbbell_goblet_squat",
+      "cameraPreset": "side",
+      "phase": "return",
+      "progress": 0.76
+    },
+    {
+      "file": "R3_d_goblet_side_seam.png",
+      "viewportCss": "1280x800",
+      "scene": "dumbbell_goblet_squat 1280x800 side seam (p=0.98)",
+      "exerciseId": "dumbbell_goblet_squat",
+      "cameraPreset": "side",
+      "phase": "seam",
+      "progress": 0.98
+    },
+    {
+      "file": "R3_d_goblet_closeup_hands.png",
+      "viewportCss": "1280x800",
+      "scene": "Goblet Squat bottom oblique hand & vertical hex dumbbell close-up",
+      "exerciseId": "dumbbell_goblet_squat",
+      "cameraPreset": "oblique_closeup",
+      "phase": "bottom",
+      "progress": 0.5
+    },
+    {
+      "file": "R3_d_glute_front_start.png",
+      "viewportCss": "1280x800",
+      "scene": "glute_bridge 1280x800 front start (p=0.04)",
+      "exerciseId": "glute_bridge",
+      "cameraPreset": "front",
+      "phase": "start",
+      "progress": 0.04
+    },
+    {
+      "file": "R3_d_glute_front_mid1.png",
+      "viewportCss": "1280x800",
+      "scene": "glute_bridge 1280x800 front mid1 (p=0.25)",
+      "exerciseId": "glute_bridge",
+      "cameraPreset": "front",
+      "phase": "mid1",
+      "progress": 0.25
+    },
+    {
+      "file": "R3_d_glute_front_peak.png",
+      "viewportCss": "1280x800",
+      "scene": "glute_bridge 1280x800 front peak (p=0.5)",
+      "exerciseId": "glute_bridge",
+      "cameraPreset": "front",
+      "phase": "peak",
+      "progress": 0.5
+    },
+    {
+      "file": "R3_d_glute_front_return.png",
+      "viewportCss": "1280x800",
+      "scene": "glute_bridge 1280x800 front return (p=0.76)",
+      "exerciseId": "glute_bridge",
+      "cameraPreset": "front",
+      "phase": "return",
+      "progress": 0.76
+    },
+    {
+      "file": "R3_d_glute_front_seam.png",
+      "viewportCss": "1280x800",
+      "scene": "glute_bridge 1280x800 front seam (p=0.98)",
+      "exerciseId": "glute_bridge",
+      "cameraPreset": "front",
+      "phase": "seam",
+      "progress": 0.98
+    },
+    {
+      "file": "R3_d_glute_side_start.png",
+      "viewportCss": "1280x800",
+      "scene": "glute_bridge 1280x800 side start (p=0.04)",
+      "exerciseId": "glute_bridge",
+      "cameraPreset": "side",
+      "phase": "start",
+      "progress": 0.04
+    },
+    {
+      "file": "R3_d_glute_side_mid1.png",
+      "viewportCss": "1280x800",
+      "scene": "glute_bridge 1280x800 side mid1 (p=0.25)",
+      "exerciseId": "glute_bridge",
+      "cameraPreset": "side",
+      "phase": "mid1",
+      "progress": 0.25
+    },
+    {
+      "file": "R3_d_glute_side_peak.png",
+      "viewportCss": "1280x800",
+      "scene": "glute_bridge 1280x800 side peak (p=0.5)",
+      "exerciseId": "glute_bridge",
+      "cameraPreset": "side",
+      "phase": "peak",
+      "progress": 0.5
+    },
+    {
+      "file": "R3_d_glute_side_return.png",
+      "viewportCss": "1280x800",
+      "scene": "glute_bridge 1280x800 side return (p=0.76)",
+      "exerciseId": "glute_bridge",
+      "cameraPreset": "side",
+      "phase": "return",
+      "progress": 0.76
+    },
+    {
+      "file": "R3_d_glute_side_seam.png",
+      "viewportCss": "1280x800",
+      "scene": "glute_bridge 1280x800 side seam (p=0.98)",
+      "exerciseId": "glute_bridge",
+      "cameraPreset": "side",
+      "phase": "seam",
+      "progress": 0.98
+    },
+    {
+      "file": "R3_d_plank_correct.png",
+      "viewportCss": "1280x800",
+      "scene": "Forearm Plank desktop correct pose"
+    },
+    {
+      "file": "R3_d_plank_hip_sag.png",
+      "viewportCss": "1280x800",
+      "scene": "Forearm Plank desktop hip_sag"
+    },
+    {
+      "file": "R3_d_plank_head_drop.png",
+      "viewportCss": "1280x800",
+      "scene": "Forearm Plank desktop head_drop"
+    },
+    {
+      "file": "R3_m_goblet_front_start.png",
+      "viewportCss": "390x844",
+      "scene": "dumbbell_goblet_squat 390x844 front start (p=0.04)",
+      "exerciseId": "dumbbell_goblet_squat",
+      "cameraPreset": "front",
+      "phase": "start",
+      "progress": 0.04
+    },
+    {
+      "file": "R3_m_goblet_front_mid1.png",
+      "viewportCss": "390x844",
+      "scene": "dumbbell_goblet_squat 390x844 front mid1 (p=0.25)",
+      "exerciseId": "dumbbell_goblet_squat",
+      "cameraPreset": "front",
+      "phase": "mid1",
+      "progress": 0.25
+    },
+    {
+      "file": "R3_m_goblet_front_peak.png",
+      "viewportCss": "390x844",
+      "scene": "dumbbell_goblet_squat 390x844 front peak (p=0.5)",
+      "exerciseId": "dumbbell_goblet_squat",
+      "cameraPreset": "front",
+      "phase": "peak",
+      "progress": 0.5
+    },
+    {
+      "file": "R3_m_goblet_front_return.png",
+      "viewportCss": "390x844",
+      "scene": "dumbbell_goblet_squat 390x844 front return (p=0.76)",
+      "exerciseId": "dumbbell_goblet_squat",
+      "cameraPreset": "front",
+      "phase": "return",
+      "progress": 0.76
+    },
+    {
+      "file": "R3_m_goblet_front_seam.png",
+      "viewportCss": "390x844",
+      "scene": "dumbbell_goblet_squat 390x844 front seam (p=0.98)",
+      "exerciseId": "dumbbell_goblet_squat",
+      "cameraPreset": "front",
+      "phase": "seam",
+      "progress": 0.98
+    },
+    {
+      "file": "R3_m_goblet_side_start.png",
+      "viewportCss": "390x844",
+      "scene": "dumbbell_goblet_squat 390x844 side start (p=0.04)",
+      "exerciseId": "dumbbell_goblet_squat",
+      "cameraPreset": "side",
+      "phase": "start",
+      "progress": 0.04
+    },
+    {
+      "file": "R3_m_goblet_side_mid1.png",
+      "viewportCss": "390x844",
+      "scene": "dumbbell_goblet_squat 390x844 side mid1 (p=0.25)",
+      "exerciseId": "dumbbell_goblet_squat",
+      "cameraPreset": "side",
+      "phase": "mid1",
+      "progress": 0.25
+    },
+    {
+      "file": "R3_m_goblet_side_peak.png",
+      "viewportCss": "390x844",
+      "scene": "dumbbell_goblet_squat 390x844 side peak (p=0.5)",
+      "exerciseId": "dumbbell_goblet_squat",
+      "cameraPreset": "side",
+      "phase": "peak",
+      "progress": 0.5
+    },
+    {
+      "file": "R3_m_goblet_side_return.png",
+      "viewportCss": "390x844",
+      "scene": "dumbbell_goblet_squat 390x844 side return (p=0.76)",
+      "exerciseId": "dumbbell_goblet_squat",
+      "cameraPreset": "side",
+      "phase": "return",
+      "progress": 0.76
+    },
+    {
+      "file": "R3_m_goblet_side_seam.png",
+      "viewportCss": "390x844",
+      "scene": "dumbbell_goblet_squat 390x844 side seam (p=0.98)",
+      "exerciseId": "dumbbell_goblet_squat",
+      "cameraPreset": "side",
+      "phase": "seam",
+      "progress": 0.98
+    },
+    {
+      "file": "R3_m_glute_front_start.png",
+      "viewportCss": "390x844",
+      "scene": "glute_bridge 390x844 front start (p=0.04)",
+      "exerciseId": "glute_bridge",
+      "cameraPreset": "front",
+      "phase": "start",
+      "progress": 0.04
+    },
+    {
+      "file": "R3_m_glute_front_mid1.png",
+      "viewportCss": "390x844",
+      "scene": "glute_bridge 390x844 front mid1 (p=0.25)",
+      "exerciseId": "glute_bridge",
+      "cameraPreset": "front",
+      "phase": "mid1",
+      "progress": 0.25
+    },
+    {
+      "file": "R3_m_glute_front_peak.png",
+      "viewportCss": "390x844",
+      "scene": "glute_bridge 390x844 front peak (p=0.5)",
+      "exerciseId": "glute_bridge",
+      "cameraPreset": "front",
+      "phase": "peak",
+      "progress": 0.5
+    },
+    {
+      "file": "R3_m_glute_front_return.png",
+      "viewportCss": "390x844",
+      "scene": "glute_bridge 390x844 front return (p=0.76)",
+      "exerciseId": "glute_bridge",
+      "cameraPreset": "front",
+      "phase": "return",
+      "progress": 0.76
+    },
+    {
+      "file": "R3_m_glute_front_seam.png",
+      "viewportCss": "390x844",
+      "scene": "glute_bridge 390x844 front seam (p=0.98)",
+      "exerciseId": "glute_bridge",
+      "cameraPreset": "front",
+      "phase": "seam",
+      "progress": 0.98
+    },
+    {
+      "file": "R3_m_glute_side_start.png",
+      "viewportCss": "390x844",
+      "scene": "glute_bridge 390x844 side start (p=0.04)",
+      "exerciseId": "glute_bridge",
+      "cameraPreset": "side",
+      "phase": "start",
+      "progress": 0.04
+    },
+    {
+      "file": "R3_m_glute_side_mid1.png",
+      "viewportCss": "390x844",
+      "scene": "glute_bridge 390x844 side mid1 (p=0.25)",
+      "exerciseId": "glute_bridge",
+      "cameraPreset": "side",
+      "phase": "mid1",
+      "progress": 0.25
+    },
+    {
+      "file": "R3_m_glute_side_peak.png",
+      "viewportCss": "390x844",
+      "scene": "glute_bridge 390x844 side peak (p=0.5)",
+      "exerciseId": "glute_bridge",
+      "cameraPreset": "side",
+      "phase": "peak",
+      "progress": 0.5
+    },
+    {
+      "file": "R3_m_glute_side_return.png",
+      "viewportCss": "390x844",
+      "scene": "glute_bridge 390x844 side return (p=0.76)",
+      "exerciseId": "glute_bridge",
+      "cameraPreset": "side",
+      "phase": "return",
+      "progress": 0.76
+    },
+    {
+      "file": "R3_m_glute_side_seam.png",
+      "viewportCss": "390x844",
+      "scene": "glute_bridge 390x844 side seam (p=0.98)",
+      "exerciseId": "glute_bridge",
+      "cameraPreset": "side",
+      "phase": "seam",
+      "progress": 0.98
+    },
+    {
+      "file": "R3_m_plank_correct.png",
+      "viewportCss": "390x844",
+      "scene": "Forearm Plank mobile 390x844 correct pose"
+    },
+    {
+      "file": "R3_m_plank_hip_sag.png",
+      "viewportCss": "390x844",
+      "scene": "Forearm Plank mobile 390x844 hip_sag"
+    },
+    {
+      "file": "R3_m_plank_head_drop.png",
+      "viewportCss": "390x844",
+      "scene": "Forearm Plank mobile 390x844 head_drop"
+    },
+    {
+      "file": "R3_steam_mobile_peak.png",
+      "viewportCss": "390x844",
+      "scene": "Bodyweight Squat mobile 390x844 Steam ON"
+    }
+  ]
+}

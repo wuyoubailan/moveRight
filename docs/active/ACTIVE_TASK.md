@@ -12,6 +12,6 @@ allowedPaths: []
 round: 0
 status: IDLE
 threadId: ""
-lastPassedCommit: "13534d4"
-notes: "M2-02 已通过第一级 18/18 正侧面完整自动播放、28/28 错姿、桌面与窄屏三态聚焦与 13 张同快照实拍自审及 Codex (GPT) 独立只读 high Round 4 终审 PASS，已关闭 docs/DEFECTS.md 类别 3 缺陷并将任务包归档至 docs/handoff/archive/M2-02/，写锁复位 IDLE。"
+lastPassedCommit: "11dd500"
+notes: "M2-03 已通过第一级 49 张同快照（index-CWbBYuvN.js）双端正侧面全周期、浏览器 5 秒延迟/损坏注入恢复与双端 180 帧热气对照自审，及 Codex (GPT) 独立只读 high Round 5 终审 PASS（21/21 全测通过），已关闭 docs/DEFECTS.md 类别 1 缺陷并将任务包归档至 docs/handoff/archive/M2-03/，写锁复位 IDLE。"
 ```

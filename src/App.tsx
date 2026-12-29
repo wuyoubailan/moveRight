@@ -48,10 +48,17 @@ export function App() {
   const [heatViewMode, setHeatViewMode] = useState<HeatViewMode>("effort");
   const [isXray, setIsXray] = useState(false);
   const [showArrows, setShowArrows] = useState(true);
+  const [steamEnabled, setSteamEnabled] = useState(true);
+  const [reducedMotion, setReducedMotion] = useState<boolean>(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      : false
+  );
   const [showLatin, setShowLatin] = useState(false);
   const [isPlaying, setIsPlaying] = useState(true);
   const [speed, setSpeed] = useState(1.0);
   const [phaseIdx, setPhaseIdx] = useState(0);
+  const [scrubProgress, setScrubProgress] = useState(0);
   const [activeCam, setActiveCam] = useState<CameraPresetId>("hero45");
 
   const [expandAllMuscles, setExpandAllMuscles] = useState(false);
@@ -64,6 +71,8 @@ export function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pullupBarError, setPullupBarError] = useState<string | null>(null);
   const [retryingProp, setRetryingProp] = useState(false);
+  const [clipError, setClipError] = useState<string | null>(null);
+  const [retryingClip, setRetryingClip] = useState(false);
   const [hoveredPart, setHoveredPart] = useState<PickedStructureInfo | null>(null);
   const [liveMetrics, setLiveMetrics] = useState<Record<string, LiveMuscleMetric>>({});
 
@@ -113,8 +122,17 @@ export function App() {
         setLoading(false);
         setLoadError(msg);
       },
-      onPhaseChange: (idx) => {
-        if (!cancelled) setPhaseIdx(idx);
+      onPhaseChange: (idx, prog) => {
+        if (!cancelled) {
+          setPhaseIdx(idx);
+          setScrubProgress(prog);
+        }
+      },
+      onProgressUpdate: (prog) => {
+        if (!cancelled) setScrubProgress(prog);
+      },
+      onPlayStateChange: (playing) => {
+        if (!cancelled) setIsPlaying(playing);
       },
       onStructureHover: (info) => {
         if (!cancelled) setHoveredPart(info);
@@ -132,8 +150,15 @@ export function App() {
         if (cancelled || prop !== "pullup_bar") return;
         setPullupBarError(status === "error" ? (message ?? "Load failed") : null);
       },
+      onClipStatusChange: (_clipUrl, status, message) => {
+        if (cancelled) return;
+        if (status === "error") setClipError(message ?? "Clip load failed");
+        else setClipError(null);
+      },
     });
     stageRef.current = stage;
+    stage.setReducedMotion(reducedMotion);
+    stage.setSteamEnabled(steamEnabled);
     stage.init().then(() => {
       if (!cancelled) {
         stage.setExercise(EXERCISES[0], true);
@@ -144,6 +169,16 @@ export function App() {
       stage.dispose();
       stageRef.current = null;
     };
+  }, []);
+
+  // Track prefers-reduced-motion dynamically (one of the 4 automatic steam dismissal gates)
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
+    setReducedMotion(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
   }, []);
 
   // Sync selected exercise to 3D rig
@@ -157,6 +192,7 @@ export function App() {
     setActiveMistakeIdx(0);
     setExpandAllMuscles(false);
     setFocusedKey(null);
+    setClipError(null);
 
     stageRef.current.setHeatViewMode(nextHeatMode);
     stageRef.current.setMistakeMode(false, 0);
@@ -184,11 +220,20 @@ export function App() {
     stageRef.current?.setShowAnatomyPins(showLatin);
   }, [showLatin]);
 
-  const isPropDegraded = currentExercise.prop === "pullup_bar" && Boolean(pullupBarError);
+  useEffect(() => {
+    stageRef.current?.setSteamEnabled(steamEnabled);
+  }, [steamEnabled]);
 
   useEffect(() => {
-    stageRef.current?.setPlaying(isPlaying && !isPropDegraded);
-  }, [isPlaying, isPropDegraded]);
+    stageRef.current?.setReducedMotion(reducedMotion);
+  }, [reducedMotion]);
+
+  const isPropDegraded = currentExercise.prop === "pullup_bar" && Boolean(pullupBarError);
+  const isClipDegraded = currentExercise.motion.kind === "baked_clip" && Boolean(clipError);
+
+  useEffect(() => {
+    stageRef.current?.setPlaying(isPlaying && !isPropDegraded && !isClipDegraded);
+  }, [isPlaying, isPropDegraded, isClipDegraded]);
 
   useEffect(() => {
     stageRef.current?.setSpeed(speed);
@@ -201,6 +246,16 @@ export function App() {
       await stageRef.current.retryPullupBar();
     } finally {
       setRetryingProp(false);
+    }
+  };
+
+  const handleRetryBakedClip = async () => {
+    if (!stageRef.current || retryingClip) return;
+    setRetryingClip(true);
+    try {
+      await stageRef.current.retryBakedClip();
+    } finally {
+      setRetryingClip(false);
     }
   };
 
@@ -255,7 +310,10 @@ export function App() {
     stretch: ui.roleStretch,
   };
 
-  const isStaticPose = currentExercise.motion.kind === "static_pose";
+  const isStaticPose =
+    currentExercise.motion.kind === "static_pose" ||
+    (currentExercise.motion.kind === "baked_clip" &&
+      Boolean(currentExercise.motion.isStaticHold));
 
   return (
     <div className="app-shell">
@@ -592,6 +650,17 @@ export function App() {
                       {ui.arrowsBtn}
                     </button>
                   )}
+                  {currentExercise.steamPilot && (
+                    <button
+                      type="button"
+                      data-testid="steam-toggle-btn"
+                      aria-pressed={steamEnabled}
+                      className={`tool-btn steam-btn ${steamEnabled ? "active" : ""}`}
+                      onClick={() => setSteamEnabled((v) => !v)}
+                    >
+                      {ui.steamBtn}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={`tool-btn ${isXray ? "active" : ""}`}
@@ -656,6 +725,24 @@ export function App() {
                     onClick={handleRetryPullupBar}
                   >
                     {retryingProp ? ui.propRetrying : ui.propRetryBtn}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {isClipDegraded && (
+              <div className="prop-degraded-overlay" role="alert">
+                <div className="prop-degraded-box">
+                  <div className="prop-degraded-title">{ui.clipErrorTitle}</div>
+                  <p className="prop-degraded-body">{ui.clipErrorBody}</p>
+                  <div className="prop-degraded-err">{clipError}</div>
+                  <button
+                    type="button"
+                    className="modal-btn"
+                    disabled={retryingClip}
+                    onClick={handleRetryBakedClip}
+                  >
+                    {retryingClip ? ui.propRetrying : ui.clipRetryBtn}
                   </button>
                 </div>
               </div>
@@ -789,6 +876,26 @@ export function App() {
                     </button>
                   ))}
                 </div>
+
+                <input
+                  type="range"
+                  min={0}
+                  max={1000}
+                  step={1}
+                  value={Math.round(scrubProgress * 1000)}
+                  className="timeline-scrubber"
+                  data-testid="timeline-scrubber"
+                  aria-label="Timeline Scrubber"
+                  onPointerDown={() => stageRef.current?.setScrubbing(true)}
+                  onPointerUp={() => stageRef.current?.setScrubbing(false)}
+                  onPointerCancel={() => stageRef.current?.setScrubbing(false)}
+                  onBlur={() => stageRef.current?.setScrubbing(false)}
+                  onChange={(e) => {
+                    const p = Number(e.target.value) / 1000;
+                    setScrubProgress(p);
+                    stageRef.current?.seekProgress(p);
+                  }}
+                />
 
                 <div className="speed-group">
                   {[0.5, 1.0, 1.5].map((sp) => (

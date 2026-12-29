@@ -14,6 +14,7 @@ import {
   type JointWorldPose,
 } from "../src/three/muscleMetrics";
 import { EXERCISES, filterExercises } from "../src/data/exercises";
+import { EffortSteamSystem } from "../src/three/EffortSteamSystem";
 
 describe("muscleMetrics", () => {
   it("linearly interpolates upstream effort curves across [0, 1]", () => {
@@ -136,8 +137,8 @@ describe("muscleMetrics", () => {
   });
 });
 
-describe("M2-02 catalog integrity & search", () => {
-  it("ships all 8/8 upstream dynamic clips + goblet squat + 7 independent compiled poses with valid muscle IDs", () => {
+describe("M2-03 catalog integrity, baked clips & EffortSteamSystem", () => {
+  it("ships all 8/8 upstream clips + 3 M2-03 baked clips (goblet_squat, glute_bridge, forearm_plank) + 6 static poses with valid muscle IDs", () => {
     const metaPath = path.resolve(
       process.cwd(),
       "public/assets/human-muscle-rig/human-muscle-rig.json"
@@ -149,7 +150,7 @@ describe("M2-02 catalog integrity & search", () => {
     };
     const validIds = new Set(meta.structures.map((s) => s.id));
 
-    expect(EXERCISES.length).toBe(16);
+    expect(EXERCISES.length).toBe(17);
 
     const shippedClips = new Set(
       EXERCISES.filter((e) => e.motion.kind === "clip").map((e) =>
@@ -160,6 +161,13 @@ describe("M2-02 catalog integrity & search", () => {
       expect(shippedClips.has(c.name)).toBe(true);
     }
 
+    const bakedClips = EXERCISES.filter((e) => e.motion.kind === "baked_clip");
+    expect(bakedClips.map((e) => e.id).sort()).toEqual([
+      "dumbbell_goblet_squat",
+      "forearm_plank",
+      "glute_bridge",
+    ]);
+
     const shippedPoses = new Set(
       EXERCISES.filter((e) => e.motion.kind === "static_pose").map((e) =>
         e.motion.kind === "static_pose" ? e.motion.poseName : ""
@@ -168,7 +176,6 @@ describe("M2-02 catalog integrity & search", () => {
     for (const pk of [
       "wall_sit",
       "plank",
-      "glute_bridge",
       "deep_lunge",
       "doorway_stretch",
       "overhead_triceps_stretch",
@@ -177,6 +184,10 @@ describe("M2-02 catalog integrity & search", () => {
       expect(shippedPoses.has(pk)).toBe(true);
       expect(meta.poses[pk]).toBeDefined();
     }
+
+    // M2-03 Engine-Roar Motion Steam pilot is scoped exclusively to bodyweight_squat
+    const steamPilots = EXERCISES.filter((e) => e.steamPilot).map((e) => e.id);
+    expect(steamPilots).toEqual(["bodyweight_squat"]);
 
     for (const ex of EXERCISES) {
       expect(ex.muscles.length).toBeGreaterThanOrEqual(5);
@@ -229,5 +240,32 @@ describe("M2-02 catalog integrity & search", () => {
   it("returns empty array when no exercise matches query", () => {
     const results = filterExercises(EXERCISES, "不存在的器械xyz", new Set(), new Set());
     expect(results).toEqual([]);
+  });
+
+  it("EffortSteamSystem uses a single GPU Points batch with depthTest=true, depthWrite=false and clears immediately on dismissal", () => {
+    const sys = new EffortSteamSystem(1);
+    const mat = sys.points.material as THREE.ShaderMaterial;
+    expect(sys.points.isPoints).toBe(true);
+    expect(mat.depthTest).toBe(true);
+    expect(mat.depthWrite).toBe(false);
+    expect(sys.points.visible).toBe(false);
+
+    const emitters = new Float32Array([
+      -0.15, 0.72, 0.08,
+       0.15, 0.72, 0.08,
+      -0.12, 0.88, -0.1,
+       0.12, 0.88, -0.1,
+    ]);
+    for (let i = 0; i < 12; i++) {
+      sys.update(0.033, true, 0.88, emitters, 4);
+    }
+    expect(sys.points.visible).toBe(true);
+    expect(sys.getActiveParticleCount()).toBeGreaterThan(0);
+
+    // Trigger any dismissal gate (paused / X-Ray / Mistake / prefers-reduced-motion) -> shouldRender=false
+    sys.update(0.016, false, 0.88, emitters, 4);
+    expect(sys.points.visible).toBe(false);
+    expect(sys.getActiveParticleCount()).toBe(0);
+    sys.dispose();
   });
 });

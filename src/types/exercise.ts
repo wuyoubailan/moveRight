@@ -55,7 +55,32 @@ export interface MistakeVariant {
   cue: LocalizedText;
   /** Additive joint offsets when demonstrating this common mistake */
   offsets: JointAnglesMap;
+  /** Optional world root translation offset [x, y, z] in meters (e.g. grounded plank hip sag) */
+  rootOffset?: [number, number, number];
   riskJoints: string[];
+}
+
+export interface BakedClipHold {
+  time: number;
+  hold: Record<string, string>;
+}
+
+export interface BakedClipPropTrack {
+  position: [number, number, number][];
+  quaternion: [number, number, number, number][];
+}
+
+export interface BakedClipData {
+  name: string;
+  duration: number;
+  fps: number;
+  frames: number;
+  loop: boolean;
+  skeletonSha256: string;
+  rotations: Record<string, [number, number, number, number][]>;
+  rootTranslation: [number, number, number][];
+  holds?: BakedClipHold[];
+  propTracks?: Record<string, BakedClipPropTrack>;
 }
 
 export type ExerciseMotionSpec =
@@ -69,6 +94,15 @@ export type ExerciseMotionSpec =
       armOverride?: JointAnglesMap;
       mistakes: MistakeVariant[];
       durationSec?: number;
+    }
+  | {
+      kind: "baked_clip";
+      clipUrl: string;
+      /** Static pose name in human-muscle-rig.json whose compiled `use` roles apply when no effortClipName is given */
+      usePoseName?: string;
+      /** True when the baked clip represents an isometric static hold rather than a dynamic rep */
+      isStaticHold?: boolean;
+      mistakes: MistakeVariant[];
     }
   | {
       kind: "pose_lerp";
@@ -99,6 +133,8 @@ export interface ExerciseSpec {
   effortSource: EffortSource;
   /** Upstream clip name in human-muscle-rig.motion.json whose effort curves apply */
   effortClipName?: string;
+  /** Optional single-exercise pilot flag for the GPU "Engine-Roar" motion steam effect */
+  steamPilot?: boolean;
   /** Optional steady isometric hold effort (0..100) for explicit extra stabilizer IDs (e.g. goblet arms) */
   isometricEffortById?: Record<string, number>;
   /** Force direction hint vector in world space for 3D Force Arrow */

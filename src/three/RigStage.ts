@@ -4,6 +4,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "meshoptimizer/meshopt_decoder.module.js";
 import type {
   AnatomyCalloutPin,
+  BakedClipData,
   CameraPresetId,
   ExerciseSpec,
   HeatViewMode,
@@ -14,6 +15,7 @@ import type {
   PickedStructureInfo,
   TrackedMuscleDetail,
 } from "../types/exercise";
+import { EffortSteamSystem } from "./EffortSteamSystem";
 import {
   computeMusclePathLength,
   computeStretchNorm,
@@ -133,6 +135,127 @@ interface ClipTrackBinding {
   interpolant: THREE.Interpolant;
 }
 
+interface PropTrackBinding {
+  pos: THREE.LinearInterpolant;
+  quat: THREE.QuaternionLinearInterpolant;
+}
+
+export interface GobletPartSpec {
+  name: string;
+  rTop: number;
+  rBot: number;
+  y0: number;
+  y1: number;
+  segments: number;
+}
+
+export interface GobletConvexPart {
+  name: string;
+  /** Outward half-space planes [nx, ny, nz, d] where nx*x + ny*y + nz*z <= d is inside */
+  planes: [number, number, number, number][];
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  minZ: number;
+  maxZ: number;
+}
+
+// Single source of truth for all 5 production Goblet Dumbbell CylinderGeometry parts.
+// Local origin (0, 0, 0) = exact center of TOP HEX PLATE UNDERSIDE.
+export const GOBLET_PART_SPECS: readonly GobletPartSpec[] = [
+  { name: "goblet_shaft", rTop: 0.014, rBot: 0.014, y0: -0.142, y1: 0.0, segments: 16 },
+  { name: "goblet_top_plate", rTop: 0.074, rBot: 0.074, y0: 0.0, y1: 0.052, segments: 6 },
+  { name: "goblet_top_cap", rTop: 0.058, rBot: 0.07, y0: 0.052, y1: 0.06, segments: 6 },
+  { name: "goblet_bottom_plate", rTop: 0.074, rBot: 0.074, y0: -0.194, y1: -0.142, segments: 6 },
+  { name: "goblet_bottom_cap", rTop: 0.07, rBot: 0.058, y0: -0.202, y1: -0.194, segments: 6 },
+];
+
+// Pure-JS synchronous SHA-256 (FIPS 180-4) so skeletonSha256 verification works identically
+// across HTTP/HTTPS browsers and Node/Vitest without WebCrypto secure-context restrictions.
+const SHA256_K = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+
+function sha256HexUtf8(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  const bitLen = bytes.length * 8;
+  const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64;
+  const padded = new Uint8Array(paddedLen);
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+  view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+
+  let h0 = 0x6a09e667;
+  let h1 = 0xbb67ae85;
+  let h2 = 0x3c6ef372;
+  let h3 = 0xa54ff53a;
+  let h4 = 0x510e527f;
+  let h5 = 0x9b05688c;
+  let h6 = 0x1f83d9ab;
+  let h7 = 0x5be0cd19;
+  const w = new Uint32Array(64);
+
+  for (let off = 0; off < paddedLen; off += 64) {
+    for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4, false);
+    for (let i = 16; i < 64; i++) {
+      const s0 =
+        ((w[i - 15] >>> 7) | (w[i - 15] << 25)) ^
+        ((w[i - 15] >>> 18) | (w[i - 15] << 14)) ^
+        (w[i - 15] >>> 3);
+      const s1 =
+        ((w[i - 2] >>> 17) | (w[i - 2] << 15)) ^
+        ((w[i - 2] >>> 19) | (w[i - 2] << 13)) ^
+        (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let a = h0;
+    let b = h1;
+    let c = h2;
+    let d = h3;
+    let e = h4;
+    let f = h5;
+    let g = h6;
+    let h = h7;
+    for (let i = 0; i < 64; i++) {
+      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      const ch = (e & f) ^ (~e & g);
+      const t1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const t2 = (S0 + maj) >>> 0;
+      h = g;
+      g = f;
+      f = e;
+      e = (d + t1) >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (t1 + t2) >>> 0;
+    }
+    h0 = (h0 + a) >>> 0;
+    h1 = (h1 + b) >>> 0;
+    h2 = (h2 + c) >>> 0;
+    h3 = (h3 + d) >>> 0;
+    h4 = (h4 + e) >>> 0;
+    h5 = (h5 + f) >>> 0;
+    h6 = (h6 + g) >>> 0;
+    h7 = (h7 + h) >>> 0;
+  }
+  return [h0, h1, h2, h3, h4, h5, h6, h7]
+    .map((v) => v.toString(16).padStart(8, "0"))
+    .join("");
+}
+
 // Bones that belong to the upper-limb & shoulder skinning chain, cleared cleanly before applying armOverride
 const ARM_CHAIN_PREFIXES = [
   "girdle_",
@@ -167,11 +290,18 @@ const DEG2RAD = Math.PI / 180;
 
 export interface StageCallbacks {
   onPhaseChange?: (phaseIndex: number, progress: number) => void;
+  onProgressUpdate?: (progress: number) => void;
+  onPlayStateChange?: (playing: boolean) => void;
   onStructureHover?: (info: PickedStructureInfo | null) => void;
   onMetricsUpdate?: (metricsByAnatomy: Record<string, LiveMuscleMetric>) => void;
   onTrackedMusclesUpdate?: (muscles: TrackedMuscleDetail[]) => void;
   onCalloutPinsUpdate?: (pins: AnatomyCalloutPin[]) => void;
   onPropStatusChange?: (prop: "pullup_bar", status: "loaded" | "error", message?: string) => void;
+  onClipStatusChange?: (
+    clipUrl: string,
+    status: "loading" | "loaded" | "error",
+    message?: string
+  ) => void;
   onLoaded?: () => void;
   onError?: (msg: string) => void;
 }
@@ -194,6 +324,31 @@ export class RigStage {
   private clipMetaMap = new Map<string, HMRClipMeta>();
   private activeClip: THREE.AnimationClip | null = null;
   private activeBindings: ClipTrackBinding[] = [];
+  private bakedClipCache = new Map<string, BakedClipData>();
+  private activeBakedClip: BakedClipData | null = null;
+  private activeBakedPropBindings = new Map<string, PropTrackBinding>();
+  private expectedSkeletonSha256 = "";
+  private bakedClipLoadToken = 0;
+
+  private static readonly STEAM_EMITTER_IDS = [
+    "vastus_lateralis_l",
+    "vastus_lateralis_r",
+    "gluteus_maximus_l",
+    "gluteus_maximus_r",
+  ] as const;
+
+  // Engine-roar motion steam pilot (single-batch GPU Points, <= 1 extra draw call)
+  private steamSystem: EffortSteamSystem;
+  private steamEnabled = true;
+  private reducedMotion = false;
+  private isScrubbing = false;
+  private steamEmitterBuf = new Float32Array(12);
+  private frameIntervalsMs = new Float32Array(180);
+  private frameIntervalCount = 0;
+  private frameIntervalCursor = 0;
+  private lastRafTimestampMs = 0;
+  private lastDrawCalls = 0;
+  private lastSteamActive = false;
 
   private bones = new Map<string, THREE.Bone>();
   private restQuats = new Map<string, THREE.Quaternion>();
@@ -276,6 +431,7 @@ export class RigStage {
   private tmpQ2 = new THREE.Quaternion();
   private tmpAxis = new THREE.Vector3();
   private tmpBox = new THREE.Box3();
+  private readonly steamSortedScratch = new Float32Array(180);
   private resizeObserver: ResizeObserver;
 
   constructor(container: HTMLElement, callbacks: StageCallbacks = {}) {
@@ -319,10 +475,14 @@ export class RigStage {
 
     this.setupLightingAndFloor();
 
-    // Single vertical Goblet Dumbbell prop (rebuilt to Dan John vertical palm-cupped standard in M2-03)
+    // Single vertical Goblet Dumbbell prop (Dan John vertical palm-cupped standard, M2-03)
     this.gobletDumbbell = this.createGobletDumbbellProp();
     this.gobletDumbbell.visible = false;
     this.scene.add(this.gobletDumbbell);
+
+    // Single-batch GPU Engine-Roar Effort Steam particle system (M2-03 pilot)
+    this.steamSystem = new EffortSteamSystem(this.renderer.getPixelRatio());
+    this.scene.add(this.steamSystem.points);
 
     // 2 force arrows + 2 pulsing risk markers
     for (let i = 0; i < 2; i++) {
@@ -410,7 +570,8 @@ export class RigStage {
     this.scene.add(ring);
   }
 
-  private createGobletDumbbellProp(): THREE.Group {
+  /** Build the exact 5-part production Goblet Dumbbell group from GOBLET_PART_SPECS */
+  static createGobletDumbbellGroup(): THREE.Group {
     const g = new THREE.Group();
     const steelMat = new THREE.MeshStandardMaterial({
       color: 0x94a3b8,
@@ -428,27 +589,134 @@ export class RigStage {
       roughness: 0.48,
     });
 
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.15, 16), steelMat);
-    shaft.position.y = -0.063;
-    g.add(shaft);
-
-    const topMain = new THREE.Mesh(new THREE.CylinderGeometry(0.063, 0.063, 0.044, 6), plateMat);
-    topMain.position.y = 0.034;
-    g.add(topMain);
-
-    const topCap = new THREE.Mesh(new THREE.CylinderGeometry(0.051, 0.061, 0.008, 6), bevelMat);
-    topCap.position.y = 0.06;
-    g.add(topCap);
-
-    const botMain = new THREE.Mesh(new THREE.CylinderGeometry(0.063, 0.063, 0.044, 6), plateMat);
-    botMain.position.y = -0.16;
-    g.add(botMain);
-
-    const botCap = new THREE.Mesh(new THREE.CylinderGeometry(0.061, 0.051, 0.008, 6), bevelMat);
-    botCap.position.y = -0.186;
-    g.add(botCap);
-
+    for (const spec of GOBLET_PART_SPECS) {
+      const mat = spec.name.includes("shaft")
+        ? steelMat
+        : spec.name.includes("cap")
+          ? bevelMat
+          : plateMat;
+      const mesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(spec.rTop, spec.rBot, spec.y1 - spec.y0, spec.segments),
+        mat
+      );
+      mesh.name = spec.name;
+      mesh.position.y = (spec.y0 + spec.y1) * 0.5;
+      g.add(mesh);
+    }
     return g;
+  }
+
+  /** Build exact outward convex half-space polyhedra matching every face of createGobletDumbbellGroup() */
+  static buildGobletConvexParts(): GobletConvexPart[] {
+    return GOBLET_PART_SPECS.map((spec) => {
+      const { rTop, rBot, y0, y1, segments } = spec;
+      const planes: [number, number, number, number][] = [
+        [0, 1, 0, y1],
+        [0, -1, 0, -y0],
+      ];
+      const cosHalf = Math.cos(Math.PI / segments);
+      const slope = -((rTop - rBot) / (y1 - y0)) * cosHalf;
+      const len = Math.hypot(1, slope);
+      for (let k = 0; k < segments; k++) {
+        const alpha = ((k + 0.5) / segments) * Math.PI * 2;
+        const u = Math.sin(alpha);
+        const w = Math.cos(alpha);
+        planes.push([u / len, slope / len, w / len, (rBot * cosHalf + slope * y0) / len]);
+      }
+      const maxR = Math.max(rTop, rBot);
+      return {
+        name: spec.name,
+        planes,
+        minX: -maxR,
+        maxX: maxR,
+        minY: y0,
+        maxY: y1,
+        minZ: -maxR,
+        maxZ: maxR,
+      };
+    });
+  }
+
+  /** Exact signed distance to a convex half-space polyhedron (negative strictly inside) */
+  static pointConvexSignedDist(x: number, y: number, z: number, part: GobletConvexPart): number {
+    let maxD = -Infinity;
+    for (let i = 0; i < part.planes.length; i++) {
+      const p = part.planes[i];
+      const d = p[0] * x + p[1] * y + p[2] * z - p[3];
+      if (d > maxD) maxD = d;
+    }
+    return maxD;
+  }
+
+  /** Exact Sutherland-Hodgman triangle-vs-convex-polyhedron intersection test with inward tolerance inset */
+  static triangleIntersectsConvex(
+    a: [number, number, number],
+    b: [number, number, number],
+    c: [number, number, number],
+    part: GobletConvexPart,
+    tolM = 1e-6
+  ): boolean {
+    const minX = Math.min(a[0], b[0], c[0]);
+    const maxX = Math.max(a[0], b[0], c[0]);
+    if (maxX < part.minX + tolM || minX > part.maxX - tolM) return false;
+    const minY = Math.min(a[1], b[1], c[1]);
+    const maxY = Math.max(a[1], b[1], c[1]);
+    if (maxY < part.minY + tolM || minY > part.maxY - tolM) return false;
+    const minZ = Math.min(a[2], b[2], c[2]);
+    const maxZ = Math.max(a[2], b[2], c[2]);
+    if (maxZ < part.minZ + tolM || minZ > part.maxZ - tolM) return false;
+
+    let poly: [number, number, number][] = [a, b, c];
+    for (let pi = 0; pi < part.planes.length; pi++) {
+      const [nx, ny, nz, dRaw] = part.planes[pi];
+      const d = dRaw - tolM;
+      const next: [number, number, number][] = [];
+      const n = poly.length;
+      if (n === 0) return false;
+      let prev = poly[n - 1];
+      let prevVal = nx * prev[0] + ny * prev[1] + nz * prev[2] - d;
+      for (let i = 0; i < n; i++) {
+        const curr = poly[i];
+        const currVal = nx * curr[0] + ny * curr[1] + nz * curr[2] - d;
+        if (currVal <= 0) {
+          if (prevVal > 0) {
+            const t = prevVal / (prevVal - currVal);
+            next.push([
+              prev[0] + t * (curr[0] - prev[0]),
+              prev[1] + t * (curr[1] - prev[1]),
+              prev[2] + t * (curr[2] - prev[2]),
+            ]);
+          }
+          next.push(curr);
+        } else if (prevVal <= 0) {
+          const t = prevVal / (prevVal - currVal);
+          next.push([
+            prev[0] + t * (curr[0] - prev[0]),
+            prev[1] + t * (curr[1] - prev[1]),
+            prev[2] + t * (curr[2] - prev[2]),
+          ]);
+        }
+        prev = curr;
+        prevVal = currVal;
+      }
+      poly = next;
+      if (poly.length === 0) return false;
+    }
+    return poly.length > 0;
+  }
+
+  private createGobletDumbbellProp(): THREE.Group {
+    return RigStage.createGobletDumbbellGroup();
+  }
+
+  /** Compute canonical SHA-256 fingerprint of the skeleton joints matching scripts/bake_m203_clips.mjs */
+  static computeSkeletonSha256(joints: HMRJoint[]): string {
+    const canonical = joints.map((j) => ({
+      name: j.name,
+      parent: j.parent ?? null,
+      dof: j.dof ?? null,
+    }));
+    return sha256HexUtf8(JSON.stringify(canonical));
   }
 
   /**
@@ -505,6 +773,7 @@ export class RigStage {
 
       this.meta = meta;
       this.motionData = motionData;
+      this.expectedSkeletonSha256 = RigStage.computeSkeletonSha256(meta.joints);
 
       for (const j of meta.joints) {
         this.jointMetaMap.set(j.name, j);
@@ -695,6 +964,306 @@ export class RigStage {
     return ok;
   }
 
+  /**
+   * Strict baked-clip schema & integrity validator: rejects unknown bones, fps/duration mismatch,
+   * malformed holds, Float32 overflows, malformed tuples, missing required propTracks, or
+   * skeletonSha256 mismatch BEFORE caching or binding.
+   */
+  static validateBakedClipData(
+    raw: unknown,
+    expectedSkeletonSha256: string,
+    requiredPropKey?: string,
+    validBoneNames?: ReadonlySet<string>
+  ): BakedClipData {
+    if (!raw || typeof raw !== "object") {
+      throw new Error("Baked clip payload is not a JSON object");
+    }
+    const data = raw as Partial<BakedClipData>;
+    if (typeof data.name !== "string" || data.name.length === 0) {
+      throw new Error("Baked clip missing valid name");
+    }
+    if (typeof data.duration !== "number" || !Number.isFinite(data.duration) || data.duration <= 0) {
+      throw new Error(`Invalid baked clip duration for ${data.name}`);
+    }
+    if (!Number.isFinite(Math.fround(data.duration)) || Math.fround(data.duration) <= 0) {
+      throw new Error(`Float32-overflow or underflow duration for ${data.name}`);
+    }
+    if (typeof data.fps !== "number" || !Number.isFinite(data.fps) || data.fps <= 0) {
+      throw new Error(`Invalid baked clip fps for ${data.name}`);
+    }
+    if (!Number.isFinite(Math.fround(data.fps)) || Math.fround(data.fps) <= 0) {
+      throw new Error(`Float32-overflow or underflow fps for ${data.name}`);
+    }
+    if (typeof data.frames !== "number" || !Number.isInteger(data.frames) || data.frames < 2) {
+      throw new Error(`Invalid baked clip frame count for ${data.name}`);
+    }
+    if (typeof data.loop !== "boolean") {
+      throw new Error(`Invalid baked clip loop flag for ${data.name}`);
+    }
+    const expectedDur = (data.frames - 1) / data.fps;
+    if (Math.abs(expectedDur - data.duration) > Math.max(0.05, 1.5 / data.fps)) {
+      throw new Error(
+        `Inconsistent fps/frames/duration for ${data.name}: (${data.frames}-1)/${data.fps}=${expectedDur.toFixed(3)}s != ${data.duration}s`
+      );
+    }
+    let prevF32Time = -Infinity;
+    for (let i = 0; i < data.frames; i++) {
+      const t32 = Math.fround((i / (data.frames - 1)) * data.duration);
+      if (!Number.isFinite(t32) || !(t32 > prevF32Time)) {
+        throw new Error(`Non-monotonic or Float32-overflow timeline at frame ${i} for ${data.name}`);
+      }
+      prevF32Time = t32;
+    }
+    if (
+      expectedSkeletonSha256 &&
+      (typeof data.skeletonSha256 !== "string" || data.skeletonSha256 !== expectedSkeletonSha256)
+    ) {
+      throw new Error(
+        `Skeleton SHA-256 mismatch for ${data.name}: expected ${expectedSkeletonSha256.slice(0, 12)}, got ${String(data.skeletonSha256).slice(0, 12)}`
+      );
+    }
+
+    const frames = data.frames;
+    const isFloat32FiniteTuple = (arr: unknown, len: number): arr is number[] =>
+      Array.isArray(arr) &&
+      arr.length === len &&
+      arr.every(
+        (v) => typeof v === "number" && Number.isFinite(v) && Number.isFinite(Math.fround(v))
+      );
+
+    if (!Array.isArray(data.rootTranslation) || data.rootTranslation.length !== frames) {
+      throw new Error(`Invalid rootTranslation length for ${data.name}`);
+    }
+    for (let i = 0; i < frames; i++) {
+      if (!isFloat32FiniteTuple(data.rootTranslation[i], 3)) {
+        throw new Error(`Malformed or Float32-overflow rootTranslation[${i}] tuple for ${data.name}`);
+      }
+    }
+
+    if (!data.rotations || typeof data.rotations !== "object" || Array.isArray(data.rotations)) {
+      throw new Error(`Missing rotations map for ${data.name}`);
+    }
+    const rotEntries = Object.entries(data.rotations);
+    if (rotEntries.length === 0) {
+      throw new Error(`Empty rotations map for ${data.name}`);
+    }
+    let knownBoneTracks = 0;
+    for (const [boneName, track] of rotEntries) {
+      if (validBoneNames && !validBoneNames.has(boneName)) {
+        throw new Error(`Unknown bone track ${boneName} in ${data.name}`);
+      }
+      knownBoneTracks++;
+      if (!Array.isArray(track) || track.length !== frames) {
+        throw new Error(`Invalid rotation track length for ${data.name}.${boneName}`);
+      }
+      for (let i = 0; i < frames; i++) {
+        const q = track[i];
+        if (!isFloat32FiniteTuple(q, 4)) {
+          throw new Error(`Malformed or Float32-overflow quaternion at ${data.name}.${boneName}[${i}]`);
+        }
+        const normSq = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
+        if (!Number.isFinite(normSq) || normSq < 1e-6) {
+          throw new Error(`Zero-length quaternion at ${data.name}.${boneName}[${i}]`);
+        }
+      }
+    }
+    if (knownBoneTracks === 0) {
+      throw new Error(`No valid bone tracks in ${data.name}`);
+    }
+
+    if (data.holds !== undefined) {
+      if (!Array.isArray(data.holds)) {
+        throw new Error(`Invalid holds field (must be array) for ${data.name}`);
+      }
+      for (let i = 0; i < data.holds.length; i++) {
+        const h = data.holds[i] as unknown as Record<string, unknown>;
+        if (
+          !h ||
+          typeof h !== "object" ||
+          Array.isArray(h) ||
+          typeof h.time !== "number" ||
+          !Number.isFinite(h.time) ||
+          h.time < 0 ||
+          !h.hold ||
+          typeof h.hold !== "object" ||
+          Array.isArray(h.hold)
+        ) {
+          throw new Error(`Malformed holds[${i}] entry for ${data.name}`);
+        }
+        for (const val of Object.values(h.hold as Record<string, unknown>)) {
+          if (typeof val !== "string" || val.length === 0) {
+            throw new Error(`Malformed holds[${i}].hold value for ${data.name}`);
+          }
+        }
+      }
+    }
+
+    if (requiredPropKey) {
+      if (!data.propTracks || typeof data.propTracks !== "object" || !data.propTracks[requiredPropKey]) {
+        throw new Error(`Missing required propTracks.${requiredPropKey} for ${data.name}`);
+      }
+    }
+    if (data.propTracks !== undefined) {
+      if (!data.propTracks || typeof data.propTracks !== "object" || Array.isArray(data.propTracks)) {
+        throw new Error(`Invalid propTracks object for ${data.name}`);
+      }
+      for (const [propKey, tr] of Object.entries(data.propTracks)) {
+        if (
+          !tr ||
+          typeof tr !== "object" ||
+          !Array.isArray(tr.position) ||
+          !Array.isArray(tr.quaternion) ||
+          tr.position.length !== frames ||
+          tr.quaternion.length !== frames
+        ) {
+          throw new Error(`Invalid propTracks.${propKey} length/fields for ${data.name}`);
+        }
+        for (let i = 0; i < frames; i++) {
+          if (!isFloat32FiniteTuple(tr.position[i], 3)) {
+            throw new Error(`Malformed propTracks.${propKey}.position[${i}] for ${data.name}`);
+          }
+          const q = tr.quaternion[i];
+          if (!isFloat32FiniteTuple(q, 4) || q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3] < 1e-6) {
+            throw new Error(`Malformed propTracks.${propKey}.quaternion[${i}] for ${data.name}`);
+          }
+        }
+      }
+    }
+
+    return data as BakedClipData;
+  }
+
+  private bindBakedClip(clip: BakedClipData) {
+    const frames = clip.frames;
+    const times = new Float32Array(frames);
+    for (let i = 0; i < frames; i++) {
+      times[i] = frames > 1 ? (i / (frames - 1)) * clip.duration : 0;
+    }
+
+    const nextBindings: ClipTrackBinding[] = [];
+    for (const [boneName, quats] of Object.entries(clip.rotations)) {
+      const bone = this.bones.get(boneName);
+      if (!bone) continue;
+      const values = new Float32Array(frames * 4);
+      for (let i = 0; i < frames; i++) {
+        const q = quats[i];
+        values[i * 4] = q[0];
+        values[i * 4 + 1] = q[1];
+        values[i * 4 + 2] = q[2];
+        values[i * 4 + 3] = q[3];
+      }
+      nextBindings.push({
+        bone,
+        prop: "quaternion",
+        interpolant: new THREE.QuaternionLinearInterpolant(times, values, 4),
+      });
+    }
+
+    const rootBone = this.bones.get("root");
+    if (rootBone) {
+      const values = new Float32Array(frames * 3);
+      for (let i = 0; i < frames; i++) {
+        const rt = clip.rootTranslation[i];
+        values[i * 3] = this.restRootPos.x + rt[0];
+        values[i * 3 + 1] = this.restRootPos.y + rt[1];
+        values[i * 3 + 2] = this.restRootPos.z + rt[2];
+      }
+      nextBindings.push({
+        bone: rootBone,
+        prop: "position",
+        interpolant: new THREE.LinearInterpolant(times, values, 3),
+      });
+    }
+
+    const nextPropBindings = new Map<string, PropTrackBinding>();
+    if (clip.propTracks) {
+      for (const [propKey, track] of Object.entries(clip.propTracks)) {
+        const posVals = new Float32Array(frames * 3);
+        const quatVals = new Float32Array(frames * 4);
+        for (let i = 0; i < frames; i++) {
+          const p = track.position[i];
+          posVals[i * 3] = p[0];
+          posVals[i * 3 + 1] = p[1];
+          posVals[i * 3 + 2] = p[2];
+          const q = track.quaternion[i];
+          quatVals[i * 4] = q[0];
+          quatVals[i * 4 + 1] = q[1];
+          quatVals[i * 4 + 2] = q[2];
+          quatVals[i * 4 + 3] = q[3];
+        }
+        nextPropBindings.set(propKey, {
+          pos: new THREE.LinearInterpolant(times, posVals, 3),
+          quat: new THREE.QuaternionLinearInterpolant(times, quatVals, 4),
+        });
+      }
+    }
+
+    this.activeBakedClip = clip;
+    this.activeBindings = nextBindings;
+    this.activeBakedPropBindings = nextPropBindings;
+  }
+
+  private async loadAndApplyBakedClip(clipUrl: string, token: number, resetCamera: boolean): Promise<boolean> {
+    this.callbacks.onClipStatusChange?.(clipUrl, "loading");
+    try {
+      const res = await fetch(clipUrl);
+      if (this.disposed || token !== this.bakedClipLoadToken) return false;
+      if (!res.ok) {
+        throw new Error(`Baked clip HTTP ${res.status} (${clipUrl})`);
+      }
+      const raw = await res.json();
+      if (this.disposed || token !== this.bakedClipLoadToken) return false;
+
+      const requiredPropKey =
+        this.currentExercise?.prop === "goblet_dumbbell" ? "goblet_dumbbell" : undefined;
+      const validBoneNames = this.bones.size > 0 ? new Set(this.bones.keys()) : undefined;
+      const data = RigStage.validateBakedClipData(
+        raw,
+        this.expectedSkeletonSha256,
+        requiredPropKey,
+        validBoneNames
+      );
+
+      // Bind BEFORE caching so failed binds can NEVER poison bakedClipCache
+      this.bindBakedClip(data);
+      this.bakedClipCache.set(clipUrl, data);
+      this.computeCycleBounds();
+      this.progress = 0;
+      this.applyCurrentFramePose();
+      this.evaluateMuscleMetrics();
+      this.paintPalette();
+      this.emitMuscleMetrics();
+      this.lastReportedPhase = 0;
+      this.callbacks.onPhaseChange?.(0, 0);
+      this.callbacks.onProgressUpdate?.(0);
+      if (resetCamera && this.currentExercise) {
+        this.userMovedCamera = false;
+        this.setCameraPreset(this.currentExercise.defaultCamera, true);
+      }
+      this.emitCalloutPins();
+      this.syncTelemetryAttr();
+      this.callbacks.onClipStatusChange?.(clipUrl, "loaded");
+      return true;
+    } catch (err) {
+      if (this.disposed || token !== this.bakedClipLoadToken) return false;
+      const msg = err instanceof Error ? err.message : String(err);
+      this.bakedClipCache.delete(clipUrl);
+      this.activeBakedClip = null;
+      this.activeBindings = [];
+      this.activeBakedPropBindings.clear();
+      this.callbacks.onClipStatusChange?.(clipUrl, "error", msg);
+      return false;
+    }
+  }
+
+  async retryBakedClip(): Promise<boolean> {
+    const ex = this.currentExercise;
+    if (!ex || ex.motion.kind !== "baked_clip") return false;
+    this.bakedClipCache.delete(ex.motion.clipUrl);
+    const token = ++this.bakedClipLoadToken;
+    return this.loadAndApplyBakedClip(ex.motion.clipUrl, token, true);
+  }
+
   private getCachedJointPose = (jointName: string): JointWorldPose | undefined =>
     this.jointPoseCache.get(jointName);
 
@@ -729,13 +1298,17 @@ export class RigStage {
       }
     }
 
-    // 2. Resolve upstream per-muscle effort curves & compiled use roles (clip or static pose)
+    // 2. Resolve upstream per-muscle effort curves & compiled use roles (clip, baked_clip, or static pose)
     const effortClipName =
       ex.effortClipName ?? (ex.motion.kind === "clip" ? ex.motion.clipName : undefined);
     const motionClip = effortClipName ? this.motionData?.clips[effortClipName] : undefined;
     const clipMeta = effortClipName ? this.clipMetaMap.get(effortClipName) : undefined;
     const staticPoseMeta =
-      ex.motion.kind === "static_pose" ? this.meta?.poses[ex.motion.poseName] : undefined;
+      ex.motion.kind === "static_pose"
+        ? this.meta?.poses[ex.motion.poseName]
+        : ex.motion.kind === "baked_clip" && ex.motion.usePoseName
+          ? this.meta?.poses[ex.motion.usePoseName]
+          : undefined;
 
     this.activeEffortCurves = resolveClipEffortMap(
       motionClip?.effort,
@@ -745,8 +1318,15 @@ export class RigStage {
 
     // 3. Bind stateless KeyframeTrack interpolants
     this.activeClip = null;
+    this.activeBakedClip = null;
     this.activeBindings = [];
+    this.activeBakedPropBindings.clear();
+    this.steamSystem.clear();
+    this.resetFrameBenchmark();
     this.resetBonesToRest();
+
+    const loadToken = ++this.bakedClipLoadToken;
+    let pendingBakedClipUrl: string | null = null;
 
     if (ex.motion.kind === "clip") {
       const clip = this.clipMap.get(ex.motion.clipName) ?? null;
@@ -771,6 +1351,14 @@ export class RigStage {
           });
         }
       }
+    } else if (ex.motion.kind === "baked_clip") {
+      const cached = this.bakedClipCache.get(ex.motion.clipUrl);
+      if (cached) {
+        this.bindBakedClip(cached);
+        this.callbacks.onClipStatusChange?.(ex.motion.clipUrl, "loaded");
+      } else {
+        pendingBakedClipUrl = ex.motion.clipUrl;
+      }
     }
 
     // 4. Toggle equipment visibility
@@ -783,6 +1371,12 @@ export class RigStage {
     }
     if (this.doorwayProp) {
       this.doorwayProp.visible = ex.prop === "doorway";
+    }
+
+    if (pendingBakedClipUrl) {
+      this.syncTelemetryAttr();
+      void this.loadAndApplyBakedClip(pendingBakedClipUrl, loadToken, resetCamera);
+      return;
     }
 
     // 5. Compute full-cycle world bounding box (body + active equipment across correct & all mistakes)
@@ -816,7 +1410,10 @@ export class RigStage {
     const savedMistakeIdx = this.activeMistakeIndex;
 
     const unionBox = new THREE.Box3();
-    const isStatic = this.currentExercise.motion.kind === "static_pose";
+    const isStatic =
+      this.currentExercise.motion.kind === "static_pose" ||
+      (this.currentExercise.motion.kind === "baked_clip" &&
+        Boolean(this.currentExercise.motion.isStaticHold));
     const samples = isStatic ? 1 : 12;
     const mistakeCount = this.currentExercise.motion.mistakes.length;
     const vert = new THREE.Vector3();
@@ -974,6 +1571,11 @@ export class RigStage {
     if (mistakeIndex !== undefined) {
       this.activeMistakeIndex = mistakeIndex;
     }
+    if (isMistake) {
+      this.steamSystem.clear();
+      this.lastSteamActive = false;
+    }
+    this.resetFrameBenchmark();
     this.applyCurrentFramePose();
     this.evaluateMuscleMetrics();
     this.paintPalette();
@@ -1023,6 +1625,11 @@ export class RigStage {
 
   setXrayMode(isXray: boolean) {
     this.isXray = isXray;
+    if (isXray) {
+      this.steamSystem.clear();
+      this.lastSteamActive = false;
+    }
+    this.resetFrameBenchmark();
     for (const vm of this.veilMeshes) {
       vm.visible = isXray;
     }
@@ -1030,6 +1637,35 @@ export class RigStage {
       (this.boneMesh.material as THREE.MeshStandardMaterial).alphaTest = isXray ? 0.0 : 0.5;
     }
     this.paintPalette();
+    this.syncTelemetryAttr();
+  }
+
+  setSteamEnabled(enabled: boolean) {
+    if (this.steamEnabled === enabled) return;
+    this.steamEnabled = enabled;
+    if (!enabled) {
+      this.steamSystem.clear();
+      this.lastSteamActive = false;
+    }
+    this.resetFrameBenchmark();
+    this.syncTelemetryAttr();
+  }
+
+  setReducedMotion(reduced: boolean) {
+    if (this.reducedMotion === reduced) return;
+    this.reducedMotion = reduced;
+    if (reduced) {
+      this.steamSystem.clear();
+      this.lastSteamActive = false;
+    }
+    this.resetFrameBenchmark();
+    this.syncTelemetryAttr();
+  }
+
+  private resetFrameBenchmark() {
+    this.frameIntervalCount = 0;
+    this.frameIntervalCursor = 0;
+    this.lastRafTimestampMs = 0;
   }
 
   setShowArrows(show: boolean) {
@@ -1041,6 +1677,39 @@ export class RigStage {
 
   setPlaying(playing: boolean) {
     this.isPlaying = playing;
+    if (!playing) {
+      this.steamSystem.clear();
+      this.lastSteamActive = false;
+    } else if (this.currentExercise) {
+      const isNonLoopBaked =
+        this.currentExercise.motion.kind === "baked_clip" &&
+        this.activeBakedClip !== null &&
+        !this.activeBakedClip.loop;
+      if (isNonLoopBaked && this.progress >= 1 - 1e-6) {
+        this.progress = 0;
+        this.lastReportedPhase = 0;
+        this.applyCurrentFramePose();
+        this.evaluateMuscleMetrics();
+        this.paintPalette();
+        this.emitMuscleMetrics();
+        this.emitCalloutPins();
+        this.callbacks.onPhaseChange?.(0, 0);
+        this.callbacks.onProgressUpdate?.(0);
+      }
+    }
+    this.resetFrameBenchmark();
+    this.syncTelemetryAttr();
+  }
+
+  setScrubbing(scrubbing: boolean) {
+    if (this.isScrubbing === scrubbing) return;
+    this.isScrubbing = scrubbing;
+    if (scrubbing) {
+      this.steamSystem.clear();
+      this.lastSteamActive = false;
+    }
+    this.resetFrameBenchmark();
+    this.syncTelemetryAttr();
   }
 
   setSpeed(speed: number) {
@@ -1050,6 +1719,7 @@ export class RigStage {
   seekToPhase(phaseIndex: number) {
     const anchors = [0.04, 0.25, 0.5, 0.76];
     this.progress = anchors[Math.max(0, Math.min(3, phaseIndex))];
+    this.steamSystem.clear();
     this.applyCurrentFramePose();
     this.evaluateMuscleMetrics();
     this.paintPalette();
@@ -1061,12 +1731,20 @@ export class RigStage {
   }
 
   seekProgress(progress: number) {
-    this.progress = ((progress % 1) + 1) % 1;
+    // Clamp strictly to [0, 1] so scrubbing all the way to 1.0 displays the exact end frame (never wraps to 0!)
+    this.progress = Math.max(0, Math.min(1, progress));
+    this.steamSystem.clear();
     this.applyCurrentFramePose();
     this.evaluateMuscleMetrics();
     this.paintPalette();
     this.emitMuscleMetrics();
     this.emitCalloutPins();
+    const phaseIdx =
+      this.progress < 0.14 ? 0 : this.progress < 0.48 ? 1 : this.progress < 0.64 ? 2 : 3;
+    this.lastReportedPhase = phaseIdx;
+    this.callbacks.onPhaseChange?.(phaseIdx, this.progress);
+    this.callbacks.onProgressUpdate?.(this.progress);
+    this.syncTelemetryAttr();
   }
 
   private resetBonesToRest() {
@@ -1166,7 +1844,73 @@ export class RigStage {
     const wave = this.computeMotionWave();
     const activeMistake = this.isMistake ? this.getActiveMistake() : null;
 
-    if (m.kind === "clip" && this.activeClip && this.activeBindings.length > 0) {
+    if (m.kind === "baked_clip" && this.activeBakedClip && this.activeBindings.length > 0) {
+      const dur = this.activeBakedClip.duration || 1;
+      const t = m.isStaticHold ? 0 : Math.max(0, Math.min(dur, this.progress * dur));
+      this.resetBonesToRest();
+      for (let i = 0; i < this.activeBindings.length; i++) {
+        const b = this.activeBindings[i];
+        const res = b.interpolant.evaluate(t);
+        if (b.prop === "quaternion") {
+          b.bone.quaternion.set(res[0], res[1], res[2], res[3]).normalize();
+        } else {
+          b.bone.position.set(res[0], res[1], res[2]);
+        }
+      }
+
+      const gobletTrack = this.activeBakedPropBindings.get("goblet_dumbbell");
+      if (gobletTrack) {
+        const pos = gobletTrack.pos.evaluate(t);
+        const quat = gobletTrack.quat.evaluate(t);
+        this.gobletDumbbell.position.set(pos[0], pos[1], pos[2]);
+        this.gobletDumbbell.quaternion.set(quat[0], quat[1], quat[2], quat[3]).normalize();
+      }
+
+      if (activeMistake) {
+        // Record pre-mistake palm midpoint if a baked goblet track is active so mistake torso tilt
+        // carries the vertical dumbbell smoothly with the hands without altering correct-mode track!
+        let hasPreMid = false;
+        let preMidX = 0;
+        let preMidY = 0;
+        let preMidZ = 0;
+        if (gobletTrack) {
+          this.rigScene.updateMatrixWorld(true);
+          if (
+            this.getAnchorWorldPosition("flat_palm_l", this.tmpV1) &&
+            this.getAnchorWorldPosition("flat_palm_r", this.tmpV2)
+          ) {
+            hasPreMid = true;
+            preMidX = (this.tmpV1.x + this.tmpV2.x) * 0.5;
+            preMidY = (this.tmpV1.y + this.tmpV2.y) * 0.5;
+            preMidZ = (this.tmpV1.z + this.tmpV2.z) * 0.5;
+          }
+        }
+        const mistakeWeight = m.isStaticHold ? 1.0 : 0.35 + 0.65 * wave;
+        if (activeMistake.rootOffset) {
+          const rootBone = this.bones.get("root");
+          if (rootBone) {
+            rootBone.position.x += activeMistake.rootOffset[0] * mistakeWeight;
+            rootBone.position.y += activeMistake.rootOffset[1] * mistakeWeight;
+            rootBone.position.z += activeMistake.rootOffset[2] * mistakeWeight;
+          }
+        }
+        this.applyJointAngles(activeMistake.offsets, mistakeWeight, false);
+        if (hasPreMid) {
+          this.rigScene.updateMatrixWorld(true);
+          if (
+            this.getAnchorWorldPosition("flat_palm_l", this.tmpV1) &&
+            this.getAnchorWorldPosition("flat_palm_r", this.tmpV2)
+          ) {
+            const postMidX = (this.tmpV1.x + this.tmpV2.x) * 0.5;
+            const postMidY = (this.tmpV1.y + this.tmpV2.y) * 0.5;
+            const postMidZ = (this.tmpV1.z + this.tmpV2.z) * 0.5;
+            this.gobletDumbbell.position.x += postMidX - preMidX;
+            this.gobletDumbbell.position.y += postMidY - preMidY;
+            this.gobletDumbbell.position.z += postMidZ - preMidZ;
+          }
+        }
+      }
+    } else if (m.kind === "clip" && this.activeClip && this.activeBindings.length > 0) {
       const dur = this.activeClip.duration || 1;
       const t = Math.max(0, Math.min(dur, this.progress * dur));
       this.resetBonesToRest();
@@ -1186,7 +1930,16 @@ export class RigStage {
       }
 
       if (activeMistake) {
-        this.applyJointAngles(activeMistake.offsets, 0.35 + 0.65 * wave, false);
+        const w = 0.35 + 0.65 * wave;
+        if (activeMistake.rootOffset) {
+          const rootBone = this.bones.get("root");
+          if (rootBone) {
+            rootBone.position.x += activeMistake.rootOffset[0] * w;
+            rootBone.position.y += activeMistake.rootOffset[1] * w;
+            rootBone.position.z += activeMistake.rootOffset[2] * w;
+          }
+        }
+        this.applyJointAngles(activeMistake.offsets, w, false);
       }
     } else if (m.kind === "pose_lerp") {
       const poseA = meta.poses[m.startPose] ?? meta.poses.stand;
@@ -1233,6 +1986,14 @@ export class RigStage {
         root.position.copy(this.restRootPos).add(this.tmpV1);
       }
       if (activeMistake) {
+        if (activeMistake.rootOffset) {
+          const rootBone = this.bones.get("root");
+          if (rootBone) {
+            rootBone.position.x += activeMistake.rootOffset[0];
+            rootBone.position.y += activeMistake.rootOffset[1];
+            rootBone.position.z += activeMistake.rootOffset[2];
+          }
+        }
         this.applyJointAngles(activeMistake.offsets, 1.0, false);
       }
     }
@@ -1254,7 +2015,7 @@ export class RigStage {
     const ex = this.currentExercise;
     if (!ex) return;
 
-    if (ex.prop === "goblet_dumbbell") {
+    if (ex.prop === "goblet_dumbbell" && !this.activeBakedPropBindings.has("goblet_dumbbell")) {
       const okL = this.getAnchorWorldPosition("palm_l", this.tmpV1);
       const okR = this.getAnchorWorldPosition("palm_r", this.tmpV2);
       const spine05 = this.bones.get("spine_05");
@@ -1278,6 +2039,9 @@ export class RigStage {
     // Force direction arrows (hidden on pure stretches)
     const forceVec = this.tmpV4.set(...ex.forceDir).normalize();
     const showArrowsNow = this.showArrows && ex.category !== "stretch";
+    const isStaticMotion =
+      ex.motion.kind === "static_pose" ||
+      (ex.motion.kind === "baked_clip" && Boolean(ex.motion.isStaticHold));
     for (let i = 0; i < this.forceArrows.length; i++) {
       const arrow = this.forceArrows[i];
       const anchorName = ex.forceAnchorJoints[i];
@@ -1286,7 +2050,7 @@ export class RigStage {
         bone.getWorldPosition(this.tmpV1);
         arrow.position.copy(this.tmpV1);
         arrow.setDirection(forceVec);
-        const lenWave = ex.motion.kind === "static_pose" ? 0.55 : wave;
+        const lenWave = isStaticMotion ? 0.55 : wave;
         arrow.setLength(0.2 + 0.12 * lenWave, 0.07, 0.042);
         arrow.visible = true;
       } else {
@@ -1467,13 +2231,107 @@ export class RigStage {
 
       this.callbacks.onTrackedMusclesUpdate(details);
     }
-
-    this.syncTelemetryAttr();
   }
 
   private syncTelemetryAttr() {
     if (this.disposed || !this.currentExercise) return;
     this.container.dataset.rigTelemetry = JSON.stringify(this.getInspectionSnapshot());
+    // Compute steady-state scalar percentiles without allocating recentIntervalsMs every 125 ms
+    this.container.dataset.steamTelemetry = JSON.stringify(this.getSteamTelemetry(false));
+  }
+
+  getSteamTelemetry(includeIntervals = true) {
+    const n = this.frameIntervalCount;
+    let p50Ms = 0;
+    let p95Ms = 0;
+    let maxMs = 0;
+    const recentIntervalsMs: number[] | undefined = includeIntervals ? [] : undefined;
+    if (n > 0) {
+      const cap = this.frameIntervalsMs.length;
+      const start = n < cap ? 0 : this.frameIntervalCursor;
+      for (let i = 0; i < n; i++) {
+        const val = this.frameIntervalsMs[(start + i) % cap];
+        const rounded = Math.round(val * 100) / 100;
+        this.steamSortedScratch[i] = rounded;
+        if (recentIntervalsMs) recentIntervalsMs.push(rounded);
+        if (val > maxMs) maxMs = val;
+      }
+      // In-place insertion sort on small scratch slice (n <= 180) with zero heap allocations
+      for (let i = 1; i < n; i++) {
+        const key = this.steamSortedScratch[i];
+        let j = i - 1;
+        while (j >= 0 && this.steamSortedScratch[j] > key) {
+          this.steamSortedScratch[j + 1] = this.steamSortedScratch[j];
+          j--;
+        }
+        this.steamSortedScratch[j + 1] = key;
+      }
+      p50Ms = Number(this.steamSortedScratch[Math.min(n - 1, Math.floor(n * 0.5))].toFixed(3));
+      p95Ms = Number(this.steamSortedScratch[Math.min(n - 1, Math.floor(n * 0.95))].toFixed(3));
+      maxMs = Number(maxMs.toFixed(3));
+    }
+    return {
+      pilotEligible: Boolean(this.currentExercise?.steamPilot),
+      steamEnabled: this.steamEnabled,
+      steamActive: this.lastSteamActive,
+      steamPointsVisible: this.steamSystem.points.visible,
+      steamParticles: this.steamSystem.getActiveParticleCount(),
+      drawCalls: this.lastDrawCalls,
+      isPlaying: this.isPlaying,
+      isScrubbing: this.isScrubbing,
+      isXray: this.isXray,
+      isMistake: this.isMistake,
+      reducedMotion: this.reducedMotion,
+      frameSamples: n,
+      p50Ms,
+      p95Ms,
+      maxMs,
+      ...(recentIntervalsMs ? { recentIntervalsMs } : {}),
+    };
+  }
+
+  private updateEffortSteam(dt: number) {
+    const ex = this.currentExercise;
+    const shouldRender = Boolean(
+      ex?.steamPilot &&
+        this.steamEnabled &&
+        this.isPlaying &&
+        !this.isScrubbing &&
+        !this.isXray &&
+        !this.isMistake &&
+        !this.reducedMotion
+    );
+    this.lastSteamActive = shouldRender;
+    if (!shouldRender) {
+      this.steamSystem.update(dt, false, 0, this.steamEmitterBuf, 0);
+      return;
+    }
+
+    // Gather 4 primary driving muscle world centroids into pre-allocated buffer (ZERO per-frame JS allocations)
+    const emitterIds = RigStage.STEAM_EMITTER_IDS;
+    let emitterCount = 0;
+    let peakEffort = 0;
+    for (let i = 0; i < emitterIds.length; i++) {
+      const id = emitterIds[i];
+      const eff = this.liveEffortById.get(id) ?? 0;
+      if (eff > peakEffort) peakEffort = eff;
+      if (this.getStructureWorldAnchor(id, this.tmpV1)) {
+        const base = emitterCount * 3;
+        this.steamEmitterBuf[base] = this.tmpV1.x;
+        this.steamEmitterBuf[base + 1] = this.tmpV1.y;
+        this.steamEmitterBuf[base + 2] = this.tmpV1.z;
+        emitterCount++;
+      }
+    }
+
+    // Combine live muscle effort with concentric drive surge (bottom -> stand-up phase)
+    const normEffort = Math.min(1, peakEffort / 100);
+    const concentricBoost =
+      this.progress >= 0.44 && this.progress <= 0.88
+        ? Math.sin(((this.progress - 0.44) / 0.44) * Math.PI) * 0.35
+        : 0;
+    const intensity = Math.min(1, normEffort * 0.85 + concentricBoost);
+    this.steamSystem.update(dt, true, intensity, this.steamEmitterBuf, emitterCount);
   }
 
   /**
@@ -1826,21 +2684,51 @@ export class RigStage {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.steamSystem.setPixelRatio(this.renderer.getPixelRatio());
     if (!this.userMovedCamera && this.currentExercise) {
       this.setCameraPreset(this.currentPreset, true);
     }
     this.emitCalloutPins();
   }
 
-  private animate = () => {
-    if (this.disposed) return;
-    this.rafId = requestAnimationFrame(this.animate);
-    const dt = Math.min(this.clock.getDelta(), 0.05);
+  /** Advance active dynamic playback by dt seconds (respects loop:false end-frame clamp & UI sync) */
+  advancePlaybackStep(dt: number) {
+    const ex = this.currentExercise;
+    const isDynamicMotion =
+      ex !== null &&
+      ex.motion.kind !== "static_pose" &&
+      !(ex.motion.kind === "baked_clip" && Boolean(ex.motion.isStaticHold));
 
-    if (this.currentExercise && this.isPlaying && this.currentExercise.motion.kind !== "static_pose") {
-      const m = this.currentExercise.motion;
-      const dur = m.kind === "clip" ? (this.activeClip?.duration ?? 3.5) : m.durationSec;
-      this.progress = (this.progress + (dt * this.playbackSpeed) / dur) % 1;
+    if (ex && this.isPlaying && !this.isScrubbing && isDynamicMotion) {
+      const m = ex.motion;
+      if (m.kind === "baked_clip" && !this.activeBakedClip) {
+        // Hold current frame stably while async clip is fetching; never fire spurious end-of-clip stop
+        return;
+      }
+      const dur =
+        m.kind === "clip"
+          ? (this.activeClip?.duration ?? 3.5)
+          : m.kind === "baked_clip"
+            ? (this.activeBakedClip?.duration ?? 3.6)
+            : m.kind === "pose_lerp"
+              ? m.durationSec
+              : 3.5;
+      const shouldLoop = m.kind === "baked_clip" ? Boolean(this.activeBakedClip?.loop) : true;
+      const rawNext = this.progress + (dt * this.playbackSpeed) / dur;
+      if (!shouldLoop && rawNext >= 1) {
+        this.progress = 1;
+        this.isPlaying = false;
+        this.steamSystem?.clear();
+        this.lastSteamActive = false;
+        this.applyCurrentFramePose();
+        this.lastReportedPhase = 3;
+        this.callbacks.onPhaseChange?.(3, 1);
+        this.callbacks.onProgressUpdate?.(1);
+        this.callbacks.onPlayStateChange?.(false);
+        this.syncTelemetryAttr();
+        return;
+      }
+      this.progress = rawNext % 1;
       this.applyCurrentFramePose();
 
       const phaseIdx =
@@ -1849,11 +2737,31 @@ export class RigStage {
         this.lastReportedPhase = phaseIdx;
         this.callbacks.onPhaseChange?.(phaseIdx, this.progress);
       }
-    } else if (this.currentExercise && this.isMistake) {
+    } else if (ex && this.isMistake) {
       this.updatePropsAndAids(this.computeMotionWave());
     }
+  }
 
+  private animate = () => {
+    if (this.disposed) return;
+    this.rafId = requestAnimationFrame(this.animate);
     const now = performance.now();
+    if (this.lastRafTimestampMs > 0) {
+      const frameDeltaMs = now - this.lastRafTimestampMs;
+      // Preserve ALL consecutive frame intervals including slow frames (no upper cutoff!)
+      if (frameDeltaMs > 0) {
+        this.frameIntervalsMs[this.frameIntervalCursor] = frameDeltaMs;
+        this.frameIntervalCursor = (this.frameIntervalCursor + 1) % this.frameIntervalsMs.length;
+        if (this.frameIntervalCount < this.frameIntervalsMs.length) {
+          this.frameIntervalCount++;
+        }
+      }
+    }
+    this.lastRafTimestampMs = now;
+    const dt = Math.min(this.clock.getDelta(), 0.05);
+
+    this.advancePlaybackStep(dt);
+
     if (now - this.lastPalettePaintMs > 65) {
       this.lastPalettePaintMs = now;
       this.evaluateMuscleMetrics();
@@ -1864,9 +2772,12 @@ export class RigStage {
       }
     }
 
+    this.updateEffortSteam(dt);
+
     if (now - this.lastMetricsEmitMs > 125) {
       this.lastMetricsEmitMs = now;
       this.emitMuscleMetrics();
+      this.callbacks.onProgressUpdate?.(this.progress);
     }
 
     if (this.camTargetPos && this.camTargetLook) {
@@ -1885,6 +2796,7 @@ export class RigStage {
 
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
+    this.lastDrawCalls = this.renderer.info.render.calls;
 
     // Update 3D callout pins after camera & controls update (~25fps)
     if (this.showAnatomyPins && now - this.lastPinsEmitMs > 40) {
@@ -1936,6 +2848,7 @@ export class RigStage {
     this.renderer.domElement.removeEventListener("pointermove", this.onPointerMove);
     this.renderer.domElement.removeEventListener("pointerleave", this.onPointerLeave);
     this.controls.dispose();
+    this.steamSystem.dispose();
     this.paletteTex?.dispose();
     this.veilPaletteTex?.dispose();
     this.renderer.dispose();
