@@ -4,6 +4,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "meshoptimizer/meshopt_decoder.module.js";
 import type {
   AnatomyCalloutPin,
+  AnatomyDisplayMode,
   BakedClipData,
   CameraPresetId,
   ExerciseSpec,
@@ -13,11 +14,13 @@ import type {
   MistakeVariant,
   MuscleRole,
   PickedStructureInfo,
+  PrebakedCurvesBundle,
+  RigQualityMode,
   TrackedMuscleDetail,
 } from "../types/exercise";
+import { EXERCISES } from "../data/exercises";
 import { EffortSteamSystem } from "./EffortSteamSystem";
 import {
-  computeMusclePathLength,
   computeStretchNorm,
   mixSrgbInLinearSpace,
   NEUTRAL_MUSCLE_RGB,
@@ -25,6 +28,7 @@ import {
   resolveClipUseRoles,
   ROLE_PALETTE_RGB,
   sampleEffortCurve,
+  sampleStretchCurve,
   type HMRAttachment,
   type HMRClipUse,
   type JointWorldPose,
@@ -267,6 +271,11 @@ const ARM_CHAIN_PREFIXES = [
   "forearm_",
   "radius_",
   "hand_",
+  "thumb_",
+  "index_",
+  "middle_",
+  "ring_",
+  "little_",
   "pectoral_",
   "latissimus_arm_",
   "teres_major_arm_",
@@ -276,6 +285,11 @@ const ARM_CHAIN_PREFIXES = [
   "blade_",
   "trapezius_",
 ] as const;
+
+const VEIL_GHOST_RGB: [number, number, number] = [152, 162, 179];
+const PLAYBACK_FRAME_INTERVAL_MS = 1000 / 30; // Exact match to 30fps baked animations (cuts 144Hz load by ~79%)
+const CAMERA_FRAME_INTERVAL_MS = 1000 / 60;
+const POINTER_PICK_THROTTLE_MS = 120;
 
 const ROLE_ORDER: Record<MuscleRole, number> = {
   drive: 0,
@@ -302,6 +316,10 @@ export interface StageCallbacks {
     status: "loading" | "loaded" | "error",
     message?: string
   ) => void;
+  onCurvesStatusChange?: (status: "loaded" | "error", message?: string) => void;
+  onQualityChange?: (mode: RigQualityMode, loading: boolean) => void;
+  onQualityError?: (message: string | null) => void;
+  onAnatomyModeChange?: (mode: AnatomyDisplayMode) => void;
   onLoaded?: () => void;
   onError?: (msg: string) => void;
 }
@@ -319,7 +337,12 @@ export class RigStage {
 
   private meta: HMRMeta | null = null;
   private motionData: HMRMotionData | null = null;
+  private prebakedCurves: PrebakedCurvesBundle | null = null;
+  private requiredStretchMuscleIds: string[] = [];
   private rigScene: THREE.Group | null = null;
+  private qualityMode: RigQualityMode = "lite";
+  private loadingQualityMode: RigQualityMode | null = null;
+  private qualityLoadToken = 0;
   private clipMap = new Map<string, THREE.AnimationClip>();
   private clipMetaMap = new Map<string, HMRClipMeta>();
   private activeClip: THREE.AnimationClip | null = null;
@@ -329,6 +352,24 @@ export class RigStage {
   private activeBakedPropBindings = new Map<string, PropTrackBinding>();
   private expectedSkeletonSha256 = "";
   private bakedClipLoadToken = 0;
+
+  // Render-on-demand & 30fps cap state (zero GPU/rAF idle when paused/static/hidden)
+  private needsRender = true;
+  private isTabHidden = false;
+  private isOrbitDragging = false;
+  private isControlsMoving = false;
+  private lastRenderTimestampMs = 0;
+  private lastAnimStepMs = 0;
+  private nextAnimStepMs = 0;
+  private skipAdvanceOnce = false;
+  private awaitingFirstBakedRender = false;
+  private pendingSeekProgress: number | null = null;
+  private lastPickMs = 0;
+  private renderedFrameCount = 0;
+  private scheduledRafCount = 0;
+  private lastEmittedProgress = -1;
+  private prevCamPos = new THREE.Vector3();
+  private prevCamTarget = new THREE.Vector3();
 
   private static readonly STEAM_EMITTER_IDS = [
     "vastus_lateralis_l",
@@ -365,11 +406,10 @@ export class RigStage {
   private structureById = new Map<string, HMRStructure>();
   private structureByCell = new Map<number, HMRStructure>();
   private defaultColorById = new Map<string, [number, number, number]>();
-  private stretchStructures: HMRStructure[] = [];
-  private restLengthById = new Map<string, number>();
   private solidMeshes: THREE.SkinnedMesh[] = [];
+  private boneOnlyMeshes: THREE.SkinnedMesh[] = [];
+  private nonBoneMeshes: THREE.SkinnedMesh[] = [];
   private veilMeshes: THREE.SkinnedMesh[] = [];
-  private boneMesh: THREE.SkinnedMesh | null = null;
 
   // Per-exercise real effort & stretch state
   private activeEffortCurves = new Map<string, number[]>();
@@ -398,9 +438,11 @@ export class RigStage {
 
   // Runtime state
   private currentExercise: ExerciseSpec | null = null;
+  private committedExercise: ExerciseSpec | null = null;
+  private isPendingBakedClip = false;
   private isMistake = false;
   private activeMistakeIndex = 0;
-  private isXray = false;
+  private anatomyMode: AnatomyDisplayMode = "muscles";
   private showArrows = true;
   private heatViewMode: HeatViewMode = "effort";
   private showAnatomyPins = false;
@@ -430,7 +472,6 @@ export class RigStage {
   private tmpQ1 = new THREE.Quaternion();
   private tmpQ2 = new THREE.Quaternion();
   private tmpAxis = new THREE.Vector3();
-  private tmpBox = new THREE.Box3();
   private readonly steamSortedScratch = new Float32Array(180);
   private resizeObserver: ResizeObserver;
 
@@ -448,9 +489,9 @@ export class RigStage {
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
-      powerPreference: "high-performance",
+      powerPreference: "default",
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(w, h);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -460,17 +501,30 @@ export class RigStage {
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.07;
+    this.controls.dampingFactor = 0.09;
     this.controls.minDistance = 0.9;
     this.controls.maxDistance = 6.5;
     this.controls.maxPolarAngle = Math.PI * 0.58;
     this.controls.target.set(0, 0.9, 0);
     this.controls.update();
+    this.prevCamPos.copy(this.camera.position);
+    this.prevCamTarget.copy(this.controls.target);
 
     this.controls.addEventListener("start", () => {
       this.userMovedCamera = true;
+      this.isOrbitDragging = true;
+      this.isControlsMoving = true;
       this.camTargetPos = null;
       this.camTargetLook = null;
+      this.requestRender();
+    });
+    this.controls.addEventListener("change", () => {
+      this.isControlsMoving = true;
+      this.requestRender();
+    });
+    this.controls.addEventListener("end", () => {
+      this.isOrbitDragging = false;
+      this.requestRender();
     });
 
     this.setupLightingAndFloor();
@@ -523,11 +577,60 @@ export class RigStage {
 
     this.renderer.domElement.addEventListener("pointermove", this.onPointerMove);
     this.renderer.domElement.addEventListener("pointerleave", this.onPointerLeave);
+    if (typeof document !== "undefined") {
+      this.isTabHidden = document.hidden;
+      document.addEventListener("visibilitychange", this.onVisibilityChange);
+    }
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(container);
     (container as HTMLElement & { __rigStage?: RigStage }).__rigStage = this;
   }
+
+  private requestRender() {
+    this.needsRender = true;
+    this.scheduleFrame();
+  }
+
+  private scheduleFrame() {
+    if (this.disposed || this.isTabHidden || this.rafId !== 0) return;
+    if (typeof requestAnimationFrame !== "function") return;
+    this.scheduledRafCount++;
+    this.rafId = requestAnimationFrame(this.animate);
+  }
+
+  private getPoseExercise(): ExerciseSpec | null {
+    return this.isPendingBakedClip ? this.committedExercise : this.currentExercise;
+  }
+
+  private isCurrentExerciseDynamic(): boolean {
+    const ex = this.getPoseExercise();
+    return (
+      ex !== null &&
+      !this.isPendingBakedClip &&
+      ex.motion.kind !== "static_pose" &&
+      !(ex.motion.kind === "baked_clip" && Boolean(ex.motion.isStaticHold))
+    );
+  }
+
+  private onVisibilityChange = () => {
+    if (typeof document === "undefined") return;
+    this.isTabHidden = document.hidden;
+    if (this.isTabHidden) {
+      if (this.rafId !== 0) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = 0;
+      }
+      this.lastRafTimestampMs = 0;
+      this.nextAnimStepMs = 0;
+    } else {
+      this.clock?.getDelta();
+      this.lastRafTimestampMs = 0;
+      this.lastAnimStepMs = 0;
+      this.nextAnimStepMs = 0;
+      this.requestRender();
+    }
+  };
 
   private setupLightingAndFloor() {
     const hemi = new THREE.HemisphereLight(0xf1f5f9, 0x1e2430, 1.0);
@@ -755,6 +858,209 @@ export class RigStage {
     return group;
   }
 
+  /**
+   * Pure deterministic cell visibility & veil alpha rule across all 3 anatomy display modes.
+   * Guarantees:
+   * - `bones_only`: ONLY `bones` layer is solid (alpha=255); all muscles/connective/shell/patches are 0, veil is 0.
+   * - `xray`: `bones` are solid and NEVER duplicated in veil (veilAlpha=0); high-priority active muscles
+   *   (drive/assist/hold/hovered/focused, NOT muddy `minor`) are solid (veilAlpha=0); inactive/minor
+   *   muscles render only in the cool-grey translucent veil (solidAlpha=0, veilAlpha=255).
+   * - `muscles`: all structures solid (solidAlpha=255), veil unused (veilAlpha=0).
+   */
+  static computeCellVisibility(
+    mode: AnatomyDisplayMode,
+    layer: string,
+    role: MuscleRole | null,
+    isActive: boolean,
+    isHovered: boolean,
+    isFocused: boolean
+  ): { solidAlpha: number; veilAlpha: number } {
+    if (mode === "bones_only") {
+      return { solidAlpha: layer === "bones" ? 255 : 0, veilAlpha: 0 };
+    }
+    if (mode === "muscles") {
+      return { solidAlpha: 255, veilAlpha: 0 };
+    }
+    // mode === "xray"
+    if (layer === "bones") {
+      return { solidAlpha: 255, veilAlpha: 0 };
+    }
+    const isHighPriorityActive =
+      isHovered || isFocused || (isActive && role !== "minor");
+    if (isHighPriorityActive) {
+      return { solidAlpha: 255, veilAlpha: 0 };
+    }
+    return { solidAlpha: 0, veilAlpha: 255 };
+  }
+
+  /**
+   * Strict validator for pre-baked stretch curves & full-cycle bounding box bundle (`curves.json`).
+   * Rejects version/hash mismatch, missing exercises, empty or non-finite curves, and invalid bounds.
+   */
+  static validatePrebakedCurvesBundle(
+    raw: unknown,
+    expectedSkeletonSha256: string,
+    requiredExerciseIds?: readonly string[],
+    requiredMuscleIds?: readonly string[]
+  ): PrebakedCurvesBundle {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      throw new Error("Pre-baked curves payload is not a JSON object");
+    }
+    const obj = raw as Partial<PrebakedCurvesBundle>;
+    if (obj.version !== 1) {
+      throw new Error(`Unsupported pre-baked curves version: ${String(obj.version)}`);
+    }
+    if (
+      expectedSkeletonSha256 &&
+      (typeof obj.skeletonSha256 !== "string" || obj.skeletonSha256 !== expectedSkeletonSha256)
+    ) {
+      throw new Error(
+        `Pre-baked curves skeletonSha256 mismatch: expected ${expectedSkeletonSha256.slice(0, 12)}, got ${String(obj.skeletonSha256).slice(0, 12)}`
+      );
+    }
+    if (!obj.exercises || typeof obj.exercises !== "object" || Array.isArray(obj.exercises)) {
+      throw new Error("Pre-baked curves missing exercises map");
+    }
+    const validateCurveMap = (
+      map: unknown,
+      label: string,
+      expectedSamples: number,
+      mustHaveMuscles?: readonly string[]
+    ) => {
+      if (!map || typeof map !== "object" || Array.isArray(map)) {
+        throw new Error(`Invalid curve map at ${label}`);
+      }
+      const record = map as Record<string, unknown>;
+      const entries = Object.entries(record);
+      if (entries.length === 0) {
+        throw new Error(`Empty curve map at ${label}`);
+      }
+      if (mustHaveMuscles) {
+        for (const mId of mustHaveMuscles) {
+          if (!(mId in record)) {
+            throw new Error(`Missing required muscle stretch curve ${label}.${mId}`);
+          }
+        }
+      }
+      for (const [k, arr] of entries) {
+        if (!Array.isArray(arr) || arr.length === 0) {
+          throw new Error(`Empty or malformed stretch curve ${label}.${k}`);
+        }
+        if (arr.length !== 1 && arr.length !== expectedSamples) {
+          throw new Error(
+            `Mismatched stretch curve length ${label}.${k}: got ${arr.length}, expected 1 or ${expectedSamples}`
+          );
+        }
+        for (let i = 0; i < arr.length; i++) {
+          const v = arr[i];
+          if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) {
+            throw new Error(`Invalid stretch sample ${label}.${k}[${i}]=${String(v)}`);
+          }
+        }
+      }
+    };
+    const validateVec3 = (v: unknown, label: string): [number, number, number] => {
+      if (
+        !Array.isArray(v) ||
+        v.length !== 3 ||
+        !v.every((n) => typeof n === "number" && Number.isFinite(n) && Number.isFinite(Math.fround(n)))
+      ) {
+        throw new Error(`Invalid bounds vector at ${label}`);
+      }
+      return v as [number, number, number];
+    };
+
+    const exercises = obj.exercises as Record<string, unknown>;
+    if (Object.keys(exercises).length === 0) {
+      throw new Error("Pre-baked curves exercises map is empty");
+    }
+    if (requiredExerciseIds) {
+      for (const exId of requiredExerciseIds) {
+        if (!(exId in exercises)) {
+          throw new Error(`Pre-baked curves missing required exercise: ${exId}`);
+        }
+      }
+    }
+
+    for (const [exId, entryRaw] of Object.entries(exercises)) {
+      if (!entryRaw || typeof entryRaw !== "object" || Array.isArray(entryRaw)) {
+        throw new Error(`Malformed curves entry for ${exId}`);
+      }
+      const entry = entryRaw as Record<string, unknown>;
+      if (
+        typeof entry.stretchSamples !== "number" ||
+        !Number.isInteger(entry.stretchSamples) ||
+        entry.stretchSamples < 1
+      ) {
+        throw new Error(`Invalid stretchSamples for ${exId}`);
+      }
+      validateCurveMap(entry.stretch, `${exId}.stretch`, entry.stretchSamples, requiredMuscleIds);
+      if (entry.mistakes !== undefined) {
+        if (!entry.mistakes || typeof entry.mistakes !== "object" || Array.isArray(entry.mistakes)) {
+          throw new Error(`Invalid mistakes curve map for ${exId}`);
+        }
+        for (const [mId, mMap] of Object.entries(entry.mistakes as Record<string, unknown>)) {
+          validateCurveMap(mMap, `${exId}.mistakes.${mId}`, entry.stretchSamples);
+        }
+      }
+      if (!entry.bounds || typeof entry.bounds !== "object" || Array.isArray(entry.bounds)) {
+        throw new Error(`Missing bounds for ${exId}`);
+      }
+      const b = entry.bounds as Record<string, unknown>;
+      const min = validateVec3(b.min, `${exId}.bounds.min`);
+      const max = validateVec3(b.max, `${exId}.bounds.max`);
+      if (min[0] >= max[0] || min[1] >= max[1] || min[2] >= max[2]) {
+        throw new Error(`Inverted bounds for ${exId}: min=${min.join(",")} max=${max.join(",")}`);
+      }
+    }
+
+    return obj as PrebakedCurvesBundle;
+  }
+
+  private async loadPrebakedCurves(): Promise<boolean> {
+    try {
+      const res = await fetch(`/assets/clips/curves.json`);
+      if (this.disposed) return false;
+      if (!res.ok) {
+        throw new Error(`Pre-baked curves HTTP ${res.status}`);
+      }
+      const raw = await res.json();
+      if (this.disposed) return false;
+      const requiredExIds = EXERCISES.map((e) => e.id);
+      const requiredMuscles =
+        this.requiredStretchMuscleIds.length > 0 ? this.requiredStretchMuscleIds : undefined;
+      this.prebakedCurves = RigStage.validatePrebakedCurvesBundle(
+        raw,
+        this.expectedSkeletonSha256,
+        requiredExIds,
+        requiredMuscles
+      );
+      this.callbacks.onCurvesStatusChange?.("loaded");
+      return true;
+    } catch (err) {
+      if (this.disposed) return false;
+      this.prebakedCurves = null;
+      const msg = err instanceof Error ? err.message : String(err);
+      this.callbacks.onCurvesStatusChange?.("error", msg);
+      return false;
+    }
+  }
+
+  async retryCurves(): Promise<boolean> {
+    const ok = await this.loadPrebakedCurves();
+    if (ok && this.currentExercise) {
+      this.applyCycleBoundsForCurrentExercise();
+      this.evaluateMuscleMetrics();
+      this.paintPalette();
+      this.emitMuscleMetrics();
+      this.emitCalloutPins();
+      this.setCameraPreset(this.currentPreset, false);
+      this.requestRender();
+      this.syncTelemetryAttr();
+    }
+    return ok;
+  }
+
   async init(): Promise<void> {
     try {
       const [metaRes, motionRes] = await Promise.all([
@@ -774,6 +1080,17 @@ export class RigStage {
       this.meta = meta;
       this.motionData = motionData;
       this.expectedSkeletonSha256 = RigStage.computeSkeletonSha256(meta.joints);
+      this.requiredStretchMuscleIds = meta.structures
+        .filter(
+          (s) =>
+            s.layer === "muscles" &&
+            s.group !== "chewing_muscles" &&
+            Boolean(s.attachments && s.attachments.length >= 2)
+        )
+        .map((s) => s.id);
+
+      // Load and strictly validate pre-baked stretch curves & cycle bounds (never silently re-enable geodesic recompute)
+      const curvesPromise = this.loadPrebakedCurves();
 
       for (const j of meta.joints) {
         this.jointMetaMap.set(j.name, j);
@@ -802,14 +1119,6 @@ export class RigStage {
             ? [...NEUTRAL_MUSCLE_RGB]
             : (s.defaultColor ?? layerColor.get(s.layer) ?? [...NEUTRAL_MUSCLE_RGB]);
         this.defaultColorById.set(s.id, baseColor);
-        if (
-          s.layer === "muscles" &&
-          s.group !== "chewing_muscles" &&
-          s.attachments &&
-          s.attachments.length >= 2
-        ) {
-          this.stretchStructures.push(s);
-        }
       }
 
       // Initialize palette DataTextures (solid + translucent veil for X-ray)
@@ -841,77 +1150,9 @@ export class RigStage {
       loader.setMeshoptDecoder(MeshoptDecoder);
       this.gltfLoader = loader;
 
-      const gltf = await loader.loadAsync(`${ASSET_BASE}${meta.files.glbMeshopt}`);
+      // Default to lightweight 39k-tri rig (81% lighter GPU/CPU load); HD 207k-tri is 1-click switchable
+      await Promise.all([this.loadRigGlb(this.qualityMode), curvesPromise]);
       if (this.disposed) return;
-      this.rigScene = gltf.scene;
-      this.scene.add(this.rigScene);
-
-      for (const clip of gltf.animations) {
-        this.clipMap.set(clip.name, clip);
-      }
-
-      const meshesToClone: THREE.SkinnedMesh[] = [];
-      this.rigScene.traverse((obj) => {
-        if ((obj as THREE.Bone).isBone) {
-          const b = obj as THREE.Bone;
-          this.bones.set(b.name, b);
-          this.restQuats.set(b.name, b.quaternion.clone());
-          this.jointPoseCache.set(b.name, {
-            position: new THREE.Vector3(),
-            quaternion: new THREE.Quaternion(),
-            matrixWorld: b.matrixWorld,
-          });
-          if (b.name === "root") {
-            this.restRootPos.copy(b.position);
-          }
-        }
-        if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
-          const sm = obj as THREE.SkinnedMesh;
-          sm.frustumCulled = false;
-          const mat = (sm.material as THREE.MeshStandardMaterial).clone();
-          mat.map = this.paletteTex;
-          mat.roughness = 0.64;
-          mat.metalness = 0.04;
-          mat.alphaTest = 0.5;
-          sm.material = mat;
-          this.solidMeshes.push(sm);
-
-          if (sm.name.toLowerCase().includes("bone")) {
-            this.boneMesh = sm;
-          } else {
-            meshesToClone.push(sm);
-          }
-        }
-      });
-
-      // Compute exact rest lengths for all 208 eligible skeletal muscles with attachments in rest pose
-      this.resetBonesToRest();
-      this.rigScene.updateMatrixWorld(true);
-      this.refreshJointPoseCache();
-      for (const s of this.stretchStructures) {
-        const len = computeMusclePathLength(s.attachments!, this.getCachedJointPose);
-        if (len > 1e-4) {
-          this.restLengthById.set(s.id, len);
-        }
-      }
-
-      // Build X-ray translucent veil meshes sharing exact skeleton & geometry
-      for (const sm of meshesToClone) {
-        const veilMat = new THREE.MeshStandardMaterial({
-          map: this.veilPaletteTex,
-          transparent: true,
-          opacity: 0.18,
-          depthWrite: false,
-          roughness: 0.72,
-        });
-        const veil = new THREE.SkinnedMesh(sm.geometry, veilMat);
-        veil.bind(sm.skeleton, sm.bindMatrix);
-        veil.frustumCulled = false;
-        veil.visible = false;
-        veil.renderOrder = 2;
-        sm.parent?.add(veil);
-        this.veilMeshes.push(veil);
-      }
 
       // Load upstream pull-up bar setup GLB and report explicit status (never silently swallow errors)
       await this.loadPullupBar();
@@ -920,11 +1161,287 @@ export class RigStage {
       this.paintPalette();
       this.callbacks.onLoaded?.();
       this.clock.start();
-      this.animate();
+      this.requestRender();
     } catch (err) {
       if (!this.disposed) {
         this.callbacks.onError?.(err instanceof Error ? err.message : String(err));
       }
+    }
+  }
+
+  private classifyMeshLayers(sm: THREE.SkinnedMesh): Set<string> {
+    const layers = new Set<string>();
+    const uv = sm.geometry.attributes.uv;
+    if (!uv || !this.meta) return layers;
+    const cells = this.meta.palette.cells;
+    // Sample up to ~2000 evenly spaced vertices for fast exact layer detection
+    const step = Math.max(1, Math.floor(uv.count / 2000));
+    for (let i = 0; i < uv.count; i += step) {
+      const cell = Math.floor(uv.getX(i) * cells);
+      const s = this.structureByCell.get(cell);
+      if (s) layers.add(s.layer);
+    }
+    return layers;
+  }
+
+  private disposeCurrentRigScene() {
+    for (const vm of this.veilMeshes) {
+      (vm.material as THREE.Material).dispose();
+      vm.parent?.remove(vm);
+    }
+    this.veilMeshes = [];
+    if (this.rigScene) {
+      this.rigScene.traverse((obj) => {
+        if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+          const sm = obj as THREE.SkinnedMesh;
+          sm.geometry.dispose();
+          if (Array.isArray(sm.material)) {
+            for (const m of sm.material) m.dispose();
+          } else {
+            sm.material.dispose();
+          }
+        }
+      });
+      this.scene.remove(this.rigScene);
+      this.rigScene = null;
+    }
+    this.solidMeshes = [];
+    this.boneOnlyMeshes = [];
+    this.nonBoneMeshes = [];
+    this.bones.clear();
+    this.restQuats.clear();
+    this.jointPoseCache.clear();
+    this.clipMap.clear();
+  }
+
+  private async loadRigGlb(mode: RigQualityMode, expectedToken?: number): Promise<boolean> {
+    if (!this.gltfLoader || !this.meta) return false;
+    const glbFile =
+      mode === "lite" ? "human-muscle-rig.lite.meshopt.glb" : this.meta.files.glbMeshopt;
+    const gltf = await this.gltfLoader.loadAsync(`${ASSET_BASE}${glbFile}`);
+    // P1-3: Check stale token & anatomyMode BEFORE disposing or replacing this.rigScene!
+    if (
+      this.disposed ||
+      (expectedToken !== undefined && expectedToken !== this.qualityLoadToken) ||
+      (mode === "lite" && this.anatomyMode !== "muscles")
+    ) {
+      return false;
+    }
+
+    this.disposeCurrentRigScene();
+    this.rigScene = gltf.scene;
+    this.scene.add(this.rigScene);
+
+    for (const clip of gltf.animations) {
+      this.clipMap.set(clip.name, clip);
+    }
+
+    const meshesToVeil: THREE.SkinnedMesh[] = [];
+    this.rigScene.traverse((obj) => {
+      if ((obj as THREE.Bone).isBone) {
+        const b = obj as THREE.Bone;
+        this.bones.set(b.name, b);
+        this.restQuats.set(b.name, b.quaternion.clone());
+        this.jointPoseCache.set(b.name, {
+          position: new THREE.Vector3(),
+          quaternion: new THREE.Quaternion(),
+          matrixWorld: b.matrixWorld,
+        });
+        if (b.name === "root") {
+          this.restRootPos.copy(b.position);
+        }
+      }
+      if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+        const sm = obj as THREE.SkinnedMesh;
+        sm.frustumCulled = false;
+        const layers = this.classifyMeshLayers(sm);
+        const isPureBone = layers.size === 1 && layers.has("bones");
+        const isPureNonBone = layers.size > 0 && !layers.has("bones");
+
+        const mat = (sm.material as THREE.MeshStandardMaterial).clone();
+        mat.map = this.paletteTex;
+        mat.roughness = isPureBone ? 0.56 : 0.64;
+        mat.metalness = 0.04;
+        mat.alphaTest = 0.5;
+        // Subtle depth bias on muscle layers prevents thin muscles/tendons from z-fighting with bone surfaces
+        if (isPureNonBone) {
+          mat.polygonOffset = true;
+          mat.polygonOffsetFactor = -0.45;
+          mat.polygonOffsetUnits = -0.45;
+        }
+        sm.material = mat;
+        this.solidMeshes.push(sm);
+
+        if (isPureBone) {
+          this.boneOnlyMeshes.push(sm);
+          // NEVER clone pure bone mesh into veilMeshes!
+        } else if (isPureNonBone) {
+          this.nonBoneMeshes.push(sm);
+          meshesToVeil.push(sm);
+        } else {
+          // Merged multi-layer mesh (e.g. human-muscle-rig.lite.meshopt.glb)
+          meshesToVeil.push(sm);
+        }
+      }
+    });
+
+    // Build X-ray translucent veil meshes ONLY for non-bone (or merged with bone-discard alphaTest) meshes
+    for (const sm of meshesToVeil) {
+      const veilMat = new THREE.MeshStandardMaterial({
+        map: this.veilPaletteTex,
+        transparent: true,
+        opacity: 0.16,
+        alphaTest: 0.05,
+        depthWrite: false,
+        roughness: 0.78,
+        polygonOffset: true,
+        polygonOffsetFactor: -0.6,
+        polygonOffsetUnits: -0.6,
+      });
+      const veil = new THREE.SkinnedMesh(sm.geometry, veilMat);
+      veil.bind(sm.skeleton, sm.bindMatrix);
+      veil.frustumCulled = false;
+      veil.visible = this.anatomyMode === "xray";
+      veil.renderOrder = 2;
+      sm.parent?.add(veil);
+      this.veilMeshes.push(veil);
+    }
+
+    this.applyAnatomyMeshVisibility();
+    return true;
+  }
+
+  async setQualityMode(mode: RigQualityMode): Promise<void> {
+    if (!this.gltfLoader || !this.meta || this.disposed) return;
+    // Lite GLB is exterior-only (omits interior skeleton), so switching back to `lite` returns to `muscles` mode.
+    // Apply mesh visibility & palette IMMEDIATELY so muscles show on frame 0 while `lite` is pending (P1-3!).
+    if (mode === "lite" && this.anatomyMode !== "muscles") {
+      this.anatomyMode = "muscles";
+      this.applyAnatomyMeshVisibility();
+      this.paintPalette();
+      this.requestRender();
+      this.syncTelemetryAttr();
+      this.callbacks.onAnatomyModeChange?.("muscles");
+    }
+    if (this.qualityMode === mode) {
+      if (this.loadingQualityMode !== null) {
+        // Cancel in-flight opposite load cleanly without re-fetching already-loaded quality GLB (P1-3)
+        ++this.qualityLoadToken;
+        this.loadingQualityMode = null;
+        this.callbacks.onQualityError?.(null);
+        this.applyAnatomyMeshVisibility();
+        this.paintPalette();
+        this.requestRender();
+        this.syncTelemetryAttr();
+        this.callbacks.onQualityChange?.(mode, false);
+      }
+      return;
+    }
+    if (this.loadingQualityMode === mode) return;
+    const token = ++this.qualityLoadToken;
+    this.loadingQualityMode = mode;
+    this.callbacks.onQualityError?.(null);
+    this.callbacks.onQualityChange?.(mode, true);
+    try {
+      const committed = await this.loadRigGlb(mode, token);
+      if (!committed || this.disposed || token !== this.qualityLoadToken) {
+        if (
+          !this.disposed &&
+          token === this.qualityLoadToken &&
+          mode === "lite" &&
+          this.anatomyMode !== "muscles"
+        ) {
+          this.loadingQualityMode = null;
+          this.callbacks.onQualityChange?.(this.qualityMode, false);
+          void this.setQualityMode("hd");
+        }
+        return;
+      }
+      this.qualityMode = mode;
+      this.loadingQualityMode = null;
+
+      // Rebind committed exercise clip tracks to the new rig's bones (preserves previous valid pose
+      // AND activeBakedClip if currentExercise is still awaiting an uncached baked_clip — P2-1!)
+      const activeEx = this.getPoseExercise();
+      if (activeEx) {
+        const savedProgress = this.progress;
+        this.rebindActiveMotionToCurrentBones();
+        this.progress = savedProgress;
+        this.applyCurrentFramePose();
+        this.evaluateMuscleMetrics();
+        this.paintPalette();
+        this.emitCalloutPins();
+      } else {
+        this.paintPalette();
+      }
+      this.resetFrameBenchmark();
+      this.requestRender();
+      this.syncTelemetryAttr();
+      this.callbacks.onQualityChange?.(mode, false);
+    } catch (err) {
+      if (!this.disposed && token === this.qualityLoadToken) {
+        this.loadingQualityMode = null;
+        // Roll back anatomyMode to `muscles` if auto-HD upgrade failed so UI button state matches actual GLB!
+        if (mode === "hd" && this.qualityMode === "lite" && this.anatomyMode !== "muscles") {
+          this.anatomyMode = "muscles";
+          this.callbacks.onAnatomyModeChange?.("muscles");
+        }
+        this.applyAnatomyMeshVisibility();
+        this.paintPalette();
+        this.callbacks.onQualityChange?.(this.qualityMode, false);
+        const msg = err instanceof Error ? err.message : String(err);
+        this.callbacks.onQualityError?.(msg);
+        this.requestRender();
+        this.syncTelemetryAttr();
+      }
+    }
+  }
+
+  private rebindActiveMotionToCurrentBones() {
+    const ex = this.getPoseExercise();
+    if (!ex) return;
+    this.activeClip = null;
+    this.activeBindings = [];
+    this.activeBakedPropBindings.clear();
+    this.resetBonesToRest();
+
+    if (ex.motion.kind === "clip") {
+      const clip = this.clipMap.get(ex.motion.clipName) ?? null;
+      this.activeClip = clip;
+      if (clip) {
+        for (const track of clip.tracks) {
+          const dotIdx = track.name.lastIndexOf(".");
+          if (dotIdx <= 0) continue;
+          const boneName = track.name.slice(0, dotIdx);
+          const prop = track.name.slice(dotIdx + 1);
+          if (prop !== "position" && prop !== "quaternion") continue;
+          const bone = this.bones.get(boneName);
+          if (!bone) continue;
+          const interpolant: THREE.Interpolant =
+            prop === "quaternion"
+              ? new THREE.QuaternionLinearInterpolant(track.times, track.values, 4)
+              : new THREE.LinearInterpolant(track.times, track.values, 3);
+          this.activeBindings.push({ bone, prop, interpolant });
+        }
+      }
+    } else if (ex.motion.kind === "baked_clip" && this.activeBakedClip) {
+      this.bindBakedClip(this.activeBakedClip);
+    }
+  }
+
+  private applyAnatomyMeshVisibility() {
+    const isXray = this.anatomyMode === "xray";
+    const isBonesOnly = this.anatomyMode === "bones_only";
+    for (const vm of this.veilMeshes) {
+      vm.visible = isXray;
+    }
+    for (const nm of this.nonBoneMeshes) {
+      nm.visible = !isBonesOnly;
+    }
+    for (const bm of this.boneOnlyMeshes) {
+      bm.visible = true;
+      (bm.material as THREE.MeshStandardMaterial).alphaTest =
+        isXray || isBonesOnly ? 0.0 : 0.5;
     }
   }
 
@@ -954,7 +1471,7 @@ export class RigStage {
   async retryPullupBar(): Promise<boolean> {
     const ok = await this.loadPullupBar();
     if (ok && this.currentExercise?.prop === "pullup_bar") {
-      this.computeCycleBounds();
+      this.applyCycleBoundsForCurrentExercise();
       this.evaluateMuscleMetrics();
       this.paintPalette();
       this.emitMuscleMetrics();
@@ -1225,10 +1742,16 @@ export class RigStage {
       );
 
       // Bind BEFORE caching so failed binds can NEVER poison bakedClipCache
+      this.isPendingBakedClip = false;
+      this.activeClip = null;
       this.bindBakedClip(data);
       this.bakedClipCache.set(clipUrl, data);
-      this.computeCycleBounds();
+      this.committedExercise = this.currentExercise;
+      this.syncPropVisibilityForExercise(this.currentExercise);
+      this.applyCycleBoundsForCurrentExercise();
       this.progress = 0;
+      this.skipAdvanceOnce = true;
+      this.pendingSeekProgress = null;
       this.applyCurrentFramePose();
       this.evaluateMuscleMetrics();
       this.paintPalette();
@@ -1241,12 +1764,29 @@ export class RigStage {
         this.setCameraPreset(this.currentExercise.defaultCamera, true);
       }
       this.emitCalloutPins();
+      // P2-1: Render the newly bound clip's exact progress=0 frame immediately (unless tab is hidden)
+      // so the first actual renderer.render() is guaranteed to be progress=0 even if a seek arrives before next rAF!
+      if (this.renderer && this.scene && this.camera && !this.isTabHidden) {
+        this.controls?.update();
+        this.renderer.render(this.scene, this.camera);
+        this.lastDrawCalls = this.renderer.info.render.calls;
+        this.renderedFrameCount++;
+        this.needsRender = false;
+        this.awaitingFirstBakedRender = false;
+        if (this.isPlaying && this.isCurrentExerciseDynamic()) {
+          this.scheduleFrame();
+        }
+      } else {
+        this.awaitingFirstBakedRender = Boolean(this.renderer && this.scene && this.camera && this.isTabHidden);
+        this.requestRender();
+      }
       this.syncTelemetryAttr();
       this.callbacks.onClipStatusChange?.(clipUrl, "loaded");
       return true;
     } catch (err) {
       if (this.disposed || token !== this.bakedClipLoadToken) return false;
       const msg = err instanceof Error ? err.message : String(err);
+      this.isPendingBakedClip = false;
       this.bakedClipCache.delete(clipUrl);
       this.activeBakedClip = null;
       this.activeBindings = [];
@@ -1264,9 +1804,6 @@ export class RigStage {
     return this.loadAndApplyBakedClip(ex.motion.clipUrl, token, true);
   }
 
-  private getCachedJointPose = (jointName: string): JointWorldPose | undefined =>
-    this.jointPoseCache.get(jointName);
-
   private refreshJointPoseCache() {
     for (const [name, bone] of this.bones.entries()) {
       const entry = this.jointPoseCache.get(name);
@@ -1277,15 +1814,19 @@ export class RigStage {
   }
 
   private getActiveMistake(): MistakeVariant | null {
-    const list = this.currentExercise?.motion.mistakes;
+    const list = this.getPoseExercise()?.motion.mistakes;
     if (!list || list.length === 0) return null;
     const idx = Math.max(0, Math.min(list.length - 1, this.activeMistakeIndex));
     return list[idx];
   }
 
   setExercise(ex: ExerciseSpec, resetCamera = true) {
+    const isPendingUncachedBaked =
+      ex.motion.kind === "baked_clip" && !this.bakedClipCache.has(ex.motion.clipUrl);
     this.currentExercise = ex;
-    this.progress = 0;
+    if (!isPendingUncachedBaked) {
+      this.progress = 0;
+    }
     this.activeMistakeIndex = 0;
     this.focusedMuscleIds.clear();
     this.lastReportedPhase = -1;
@@ -1316,7 +1857,21 @@ export class RigStage {
     );
     this.activeUseRoles = resolveClipUseRoles(clipMeta?.use ?? staticPoseMeta?.use);
 
+    const loadToken = ++this.bakedClipLoadToken;
+
+    // P2-1: For an uncached baked_clip, hold the previous complete frame/prop, activeBakedClip & progress
+    // stably until the new clip validates & binds (never clear activeBakedClip or reset pose while waiting!).
+    if (ex.motion.kind === "baked_clip" && !this.bakedClipCache.has(ex.motion.clipUrl)) {
+      this.isPendingBakedClip = true;
+      this.steamSystem.clear();
+      this.resetFrameBenchmark();
+      this.syncTelemetryAttr();
+      void this.loadAndApplyBakedClip(ex.motion.clipUrl, loadToken, resetCamera);
+      return;
+    }
+
     // 3. Bind stateless KeyframeTrack interpolants
+    this.isPendingBakedClip = false;
     this.activeClip = null;
     this.activeBakedClip = null;
     this.activeBindings = [];
@@ -1324,9 +1879,6 @@ export class RigStage {
     this.steamSystem.clear();
     this.resetFrameBenchmark();
     this.resetBonesToRest();
-
-    const loadToken = ++this.bakedClipLoadToken;
-    let pendingBakedClipUrl: string | null = null;
 
     if (ex.motion.kind === "clip") {
       const clip = this.clipMap.get(ex.motion.clipName) ?? null;
@@ -1352,38 +1904,24 @@ export class RigStage {
         }
       }
     } else if (ex.motion.kind === "baked_clip") {
-      const cached = this.bakedClipCache.get(ex.motion.clipUrl);
-      if (cached) {
-        this.bindBakedClip(cached);
-        this.callbacks.onClipStatusChange?.(ex.motion.clipUrl, "loaded");
-      } else {
-        pendingBakedClipUrl = ex.motion.clipUrl;
-      }
+      const cached = this.bakedClipCache.get(ex.motion.clipUrl)!;
+      this.bindBakedClip(cached);
+      this.callbacks.onClipStatusChange?.(ex.motion.clipUrl, "loaded");
     }
 
     // 4. Toggle equipment visibility
-    if (this.pullupBarObj) {
-      this.pullupBarObj.visible = ex.prop === "pullup_bar";
-    }
-    this.gobletDumbbell.visible = ex.prop === "goblet_dumbbell";
-    if (this.wallProp) {
-      this.wallProp.visible = ex.prop === "wall";
-    }
-    if (this.doorwayProp) {
-      this.doorwayProp.visible = ex.prop === "doorway";
-    }
+    this.committedExercise = ex;
+    this.syncPropVisibilityForExercise(ex);
 
-    if (pendingBakedClipUrl) {
-      this.syncTelemetryAttr();
-      void this.loadAndApplyBakedClip(pendingBakedClipUrl, loadToken, resetCamera);
-      return;
-    }
+    // 5. Load O(1) pre-baked full-cycle bounding box (never runs runtime CPU vertex skinning!)
+    this.applyCycleBoundsForCurrentExercise();
 
-    // 5. Compute full-cycle world bounding box (body + active equipment across correct & all mistakes)
-    this.computeCycleBounds();
-
-    // Restore start frame
+    // Restore start frame and guarantee progress=0 renders before advancing playback
     this.progress = 0;
+    this.skipAdvanceOnce = true;
+    this.awaitingFirstBakedRender = false;
+    this.pendingSeekProgress = null;
+    this.lastEmittedProgress = -1;
     this.applyCurrentFramePose();
     this.evaluateMuscleMetrics();
     this.paintPalette();
@@ -1396,92 +1934,38 @@ export class RigStage {
       this.setCameraPreset(ex.defaultCamera, true);
     }
     this.emitCalloutPins();
+    this.requestRender();
     this.syncTelemetryAttr();
   }
 
-  /**
-   * Sample the full motion cycle (Correct + ALL mistake variants) using actual posed skinned
-   * mesh vertices + active equipment props so neither correct nor any mistake clips in any viewport.
-   */
-  private computeCycleBounds() {
-    if (!this.rigScene || !this.currentExercise) return;
-    const savedProgress = this.progress;
-    const savedMistake = this.isMistake;
-    const savedMistakeIdx = this.activeMistakeIndex;
-
-    const unionBox = new THREE.Box3();
-    const isStatic =
-      this.currentExercise.motion.kind === "static_pose" ||
-      (this.currentExercise.motion.kind === "baked_clip" &&
-        Boolean(this.currentExercise.motion.isStaticHold));
-    const samples = isStatic ? 1 : 12;
-    const mistakeCount = this.currentExercise.motion.mistakes.length;
-    const vert = new THREE.Vector3();
-
-    const sampleCurrent = () => {
-      this.applyCurrentFramePose();
-      for (const sm of this.solidMeshes) {
-        sm.skeleton.update();
-        const posAttr = sm.geometry.attributes.position;
-        const count = posAttr.count;
-        for (let vi = 0; vi < count; vi += 8) {
-          vert.fromBufferAttribute(posAttr, vi);
-          sm.applyBoneTransform(vi, vert);
-          vert.applyMatrix4(sm.matrixWorld);
-          unionBox.expandByPoint(vert);
-        }
-      }
-      if (this.gobletDumbbell.visible) {
-        this.gobletDumbbell.updateMatrixWorld(true);
-        this.tmpBox.setFromObject(this.gobletDumbbell);
-        unionBox.union(this.tmpBox);
-      }
-      if (this.pullupBarObj && this.pullupBarObj.visible) {
-        this.pullupBarObj.updateMatrixWorld(true);
-        this.tmpBox.setFromObject(this.pullupBarObj);
-        unionBox.union(this.tmpBox);
-      }
-      if (this.wallProp && this.wallProp.visible) {
-        this.wallProp.updateMatrixWorld(true);
-        this.tmpBox.setFromObject(this.wallProp);
-        unionBox.union(this.tmpBox);
-      }
-      if (this.doorwayProp && this.doorwayProp.visible) {
-        this.doorwayProp.updateMatrixWorld(true);
-        this.tmpBox.setFromObject(this.doorwayProp);
-        unionBox.union(this.tmpBox);
-      }
-    };
-
-    // Correct mode
-    this.isMistake = false;
-    for (let i = 0; i < samples; i++) {
-      this.progress = samples === 1 ? 0 : i / (samples - 1);
-      sampleCurrent();
+  private syncPropVisibilityForExercise(ex: ExerciseSpec | null) {
+    if (!ex) return;
+    if (this.pullupBarObj) {
+      this.pullupBarObj.visible = ex.prop === "pullup_bar";
     }
-
-    // All mistake variants
-    if (mistakeCount > 0) {
-      this.isMistake = true;
-      for (let mi = 0; mi < mistakeCount; mi++) {
-        this.activeMistakeIndex = mi;
-        for (let i = 0; i < samples; i++) {
-          this.progress = samples === 1 ? 0 : i / (samples - 1);
-          sampleCurrent();
-        }
-      }
+    this.gobletDumbbell.visible = ex.prop === "goblet_dumbbell";
+    if (this.wallProp) {
+      this.wallProp.visible = ex.prop === "wall";
     }
-
-    if (!unionBox.isEmpty()) {
-      unionBox.expandByScalar(0.035);
-      unionBox.min.y = Math.min(unionBox.min.y, 0);
-      this.cycleBounds.copy(unionBox);
+    if (this.doorwayProp) {
+      this.doorwayProp.visible = ex.prop === "doorway";
     }
+  }
 
-    this.isMistake = savedMistake;
-    this.activeMistakeIndex = savedMistakeIdx;
-    this.progress = savedProgress;
-    this.applyCurrentFramePose();
+  private applyCycleBoundsForCurrentExercise() {
+    const ex = this.currentExercise;
+    if (!ex) return;
+    const prebaked = this.prebakedCurves?.exercises[ex.id];
+    if (prebaked?.bounds) {
+      this.cycleBounds.min.fromArray(prebaked.bounds.min);
+      this.cycleBounds.max.fromArray(prebaked.bounds.max);
+      return;
+    }
+    // Safe constant fallback envelope when curves.json is unavailable — NEVER re-enables 48-frame CPU skinning!
+    this.cycleBounds.set(
+      new THREE.Vector3(-0.85, 0, -0.85),
+      new THREE.Vector3(0.85, 2.35, 0.85)
+    );
   }
 
   setCameraPreset(preset: CameraPresetId, immediate = false) {
@@ -1537,8 +2021,11 @@ export class RigStage {
     const tanHalfV = Math.tan(vFovRad * 0.5);
     const tanHalfH = tanHalfV * exactAspect;
 
-    const hudMarginPx = Math.max(60, Math.min(78, ch * 0.145));
-    const usableH = Math.max(0.5, Math.min(0.76, (ch - hudMarginPx * 2) / ch));
+    const hudMarginPx =
+      cw < 520
+        ? Math.max(108, Math.min(128, ch * 0.24))
+        : Math.max(60, Math.min(78, ch * 0.145));
+    const usableH = Math.max(0.42, Math.min(0.76, (ch - hudMarginPx * 2) / ch));
     const usableW = cw < 320 ? 0.88 : 0.84;
 
     const distV = halfH / (tanHalfV * usableH);
@@ -1553,12 +2040,15 @@ export class RigStage {
       this.camera.position.copy(targetPos);
       this.controls.target.copy(center);
       this.controls.update();
+      this.prevCamPos.copy(this.camera.position);
+      this.prevCamTarget.copy(this.controls.target);
       this.camTargetPos = null;
       this.camTargetLook = null;
     } else {
       this.camTargetLook = center;
       this.camTargetPos = targetPos;
     }
+    this.requestRender();
     this.syncTelemetryAttr();
   }
 
@@ -1581,6 +2071,7 @@ export class RigStage {
     this.paintPalette();
     this.emitMuscleMetrics();
     this.emitCalloutPins();
+    this.requestRender();
     this.syncTelemetryAttr();
   }
 
@@ -1592,6 +2083,7 @@ export class RigStage {
       this.paintPalette();
       this.emitMuscleMetrics();
       this.emitCalloutPins();
+      this.requestRender();
       this.syncTelemetryAttr();
     }
   }
@@ -1601,6 +2093,7 @@ export class RigStage {
     this.heatViewMode = mode;
     this.paintPalette();
     this.emitCalloutPins();
+    this.requestRender();
     this.syncTelemetryAttr();
   }
 
@@ -1611,6 +2104,7 @@ export class RigStage {
     } else {
       this.emitCalloutPins();
     }
+    this.requestRender();
   }
 
   setFocusedMuscles(ids: string[] | null) {
@@ -1620,24 +2114,46 @@ export class RigStage {
     }
     this.paintPalette();
     this.emitCalloutPins();
+    this.requestRender();
     this.syncTelemetryAttr();
   }
 
-  setXrayMode(isXray: boolean) {
-    this.isXray = isXray;
-    if (isXray) {
+  setAnatomyMode(mode: AnatomyDisplayMode) {
+    if (this.anatomyMode === mode && this.loadingQualityMode === null) return;
+    this.anatomyMode = mode;
+    if (mode !== "muscles") {
       this.steamSystem.clear();
       this.lastSteamActive = false;
     }
     this.resetFrameBenchmark();
-    for (const vm of this.veilMeshes) {
-      vm.visible = isXray;
+    // Upstream `lite.meshopt.glb` strips occluded interior bones (skull/ribs/spine/femurs).
+    // If already on HD while an `hd -> lite` downgrade is in-flight, cancel the downgrade in-place
+    // (no redundant HD re-fetch that could fail and desync visibility — P1-3!).
+    if (mode !== "muscles" && this.qualityMode === "hd" && this.loadingQualityMode === "lite") {
+      ++this.qualityLoadToken;
+      this.loadingQualityMode = null;
+      this.callbacks.onQualityError?.(null);
+      this.callbacks.onQualityChange?.("hd", false);
+    } else if (
+      mode !== "muscles" &&
+      this.qualityMode !== "hd" &&
+      Boolean(this.gltfLoader) &&
+      Boolean(this.meta)
+    ) {
+      if (this.loadingQualityMode !== "hd") {
+        void this.setQualityMode("hd");
+      }
+      return;
     }
-    if (this.boneMesh) {
-      (this.boneMesh.material as THREE.MeshStandardMaterial).alphaTest = isXray ? 0.0 : 0.5;
-    }
+    this.applyAnatomyMeshVisibility();
     this.paintPalette();
+    this.requestRender();
     this.syncTelemetryAttr();
+  }
+
+  /** Backwards-compatible wrapper for binary X-Ray toggle */
+  setXrayMode(isXray: boolean) {
+    this.setAnatomyMode(isXray ? "xray" : "muscles");
   }
 
   setSteamEnabled(enabled: boolean) {
@@ -1648,6 +2164,7 @@ export class RigStage {
       this.lastSteamActive = false;
     }
     this.resetFrameBenchmark();
+    this.requestRender();
     this.syncTelemetryAttr();
   }
 
@@ -1659,6 +2176,7 @@ export class RigStage {
       this.lastSteamActive = false;
     }
     this.resetFrameBenchmark();
+    this.requestRender();
     this.syncTelemetryAttr();
   }
 
@@ -1673,10 +2191,13 @@ export class RigStage {
     for (const a of this.forceArrows) {
       a.visible = show && Boolean(this.currentExercise) && this.currentExercise?.category !== "stretch";
     }
+    this.requestRender();
   }
 
   setPlaying(playing: boolean) {
     this.isPlaying = playing;
+    this.lastAnimStepMs = 0;
+    this.nextAnimStepMs = 0;
     if (!playing) {
       this.steamSystem.clear();
       this.lastSteamActive = false;
@@ -1696,19 +2217,24 @@ export class RigStage {
         this.callbacks.onPhaseChange?.(0, 0);
         this.callbacks.onProgressUpdate?.(0);
       }
+      this.clock?.getDelta();
     }
     this.resetFrameBenchmark();
+    this.requestRender();
     this.syncTelemetryAttr();
   }
 
   setScrubbing(scrubbing: boolean) {
     if (this.isScrubbing === scrubbing) return;
     this.isScrubbing = scrubbing;
+    this.lastAnimStepMs = 0;
+    this.nextAnimStepMs = 0;
     if (scrubbing) {
       this.steamSystem.clear();
       this.lastSteamActive = false;
     }
     this.resetFrameBenchmark();
+    this.requestRender();
     this.syncTelemetryAttr();
   }
 
@@ -1717,8 +2243,14 @@ export class RigStage {
   }
 
   seekToPhase(phaseIndex: number) {
+    if (this.isPendingBakedClip) return;
     const anchors = [0.04, 0.25, 0.5, 0.76];
-    this.progress = anchors[Math.max(0, Math.min(3, phaseIndex))];
+    const target = anchors[Math.max(0, Math.min(3, phaseIndex))];
+    if (this.awaitingFirstBakedRender) {
+      this.pendingSeekProgress = target;
+      return;
+    }
+    this.progress = target;
     this.steamSystem.clear();
     this.applyCurrentFramePose();
     this.evaluateMuscleMetrics();
@@ -1727,12 +2259,19 @@ export class RigStage {
     this.emitCalloutPins();
     this.callbacks.onPhaseChange?.(phaseIndex, this.progress);
     this.lastReportedPhase = phaseIndex;
+    this.requestRender();
     this.syncTelemetryAttr();
   }
 
   seekProgress(progress: number) {
+    if (this.isPendingBakedClip) return;
     // Clamp strictly to [0, 1] so scrubbing all the way to 1.0 displays the exact end frame (never wraps to 0!)
-    this.progress = Math.max(0, Math.min(1, progress));
+    const clamped = Math.max(0, Math.min(1, progress));
+    if (this.awaitingFirstBakedRender) {
+      this.pendingSeekProgress = clamped;
+      return;
+    }
+    this.progress = clamped;
     this.steamSystem.clear();
     this.applyCurrentFramePose();
     this.evaluateMuscleMetrics();
@@ -1744,6 +2283,7 @@ export class RigStage {
     this.lastReportedPhase = phaseIdx;
     this.callbacks.onPhaseChange?.(phaseIdx, this.progress);
     this.callbacks.onProgressUpdate?.(this.progress);
+    this.requestRender();
     this.syncTelemetryAttr();
   }
 
@@ -1836,7 +2376,7 @@ export class RigStage {
   }
 
   private applyCurrentFramePose() {
-    const ex = this.currentExercise;
+    const ex = this.getPoseExercise();
     const meta = this.meta;
     if (!ex || !meta || !this.rigScene) return;
 
@@ -1867,14 +2407,21 @@ export class RigStage {
       }
 
       if (activeMistake) {
-        // Record pre-mistake palm midpoint if a baked goblet track is active so mistake torso tilt
-        // carries the vertical dumbbell smoothly with the hands without altering correct-mode track!
+        // Record pre-mistake upper-arm world orientations & palm midpoint if a baked goblet track is active
+        // so mistake spine rounding/collapse carries the entire cupped hand+30-finger+dumbbell unit
+        // rigidly in BOTH world AND local hand frames (<= 0.5 mm local drift, 0 penetration)!
         let hasPreMid = false;
         let preMidX = 0;
         let preMidY = 0;
         let preMidZ = 0;
-        if (gobletTrack) {
+        const uaL = gobletTrack ? this.bones.get("upper_arm_l") : undefined;
+        const uaR = gobletTrack ? this.bones.get("upper_arm_r") : undefined;
+        const preUaWorldL = new THREE.Quaternion();
+        const preUaWorldR = new THREE.Quaternion();
+        if (gobletTrack && uaL && uaR) {
           this.rigScene.updateMatrixWorld(true);
+          uaL.getWorldQuaternion(preUaWorldL);
+          uaR.getWorldQuaternion(preUaWorldR);
           if (
             this.getAnchorWorldPosition("flat_palm_l", this.tmpV1) &&
             this.getAnchorWorldPosition("flat_palm_r", this.tmpV2)
@@ -1895,7 +2442,19 @@ export class RigStage {
           }
         }
         this.applyJointAngles(activeMistake.offsets, mistakeWeight, false);
-        if (hasPreMid) {
+        if (hasPreMid && uaL && uaR && uaL.parent && uaR.parent) {
+          this.rigScene.updateMatrixWorld(true);
+          uaL.parent.getWorldQuaternion(this.tmpQ1);
+          uaR.parent.getWorldQuaternion(this.tmpQ2);
+          uaL.quaternion.copy(this.tmpQ1).invert().multiply(preUaWorldL).normalize();
+          uaR.quaternion.copy(this.tmpQ2).invert().multiply(preUaWorldR).normalize();
+          for (const ej of this.easeJoints) {
+            if (ej.ease?.of === "upper_arm_l" || ej.ease?.of === "upper_arm_r") {
+              const pb = this.bones.get(ej.ease.of);
+              const eb = this.bones.get(ej.name);
+              if (pb && eb) eb.quaternion.identity().slerp(pb.quaternion, ej.ease.share);
+            }
+          }
           this.rigScene.updateMatrixWorld(true);
           if (
             this.getAnchorWorldPosition("flat_palm_l", this.tmpV1) &&
@@ -2012,7 +2571,7 @@ export class RigStage {
   }
 
   private updatePropsAndAids(wave: number) {
-    const ex = this.currentExercise;
+    const ex = this.getPoseExercise();
     if (!ex) return;
 
     if (ex.prop === "goblet_dumbbell" && !this.activeBakedPropBindings.has("goblet_dumbbell")) {
@@ -2058,10 +2617,13 @@ export class RigStage {
       }
     }
 
-    // Pulsing risk joint markers in Mistake mode
+    // Risk joint markers in Mistake mode (pulse during active playback; stay crisp & static when paused -> 0 idle GPU!)
     const activeMistake = this.isMistake ? this.getActiveMistake() : null;
     const riskJoints = activeMistake?.riskJoints ?? [];
-    const pulseScale = 0.85 + 0.3 * Math.sin(performance.now() * 0.008);
+    const pulseScale =
+      this.isPlaying && this.isCurrentExerciseDynamic()
+        ? 0.85 + 0.3 * Math.sin(performance.now() * 0.008)
+        : 1.0;
     for (let i = 0; i < this.riskMarkers.length; i++) {
       const marker = this.riskMarkers[i];
       const jn = riskJoints[i];
@@ -2078,12 +2640,11 @@ export class RigStage {
   }
 
   /**
-   * Compute true per-muscle effort (upstream clip curves / static pose use weights / explicit goblet hold)
-   * and true per-muscle stretch length ratio (from human-muscle-rig.json attachments + sphere wraps).
+   * Evaluate per-muscle effort and stretch ratios strictly from O(1) pre-baked curve lookups
+   * (including sparse mistake delta curves). NEVER re-enables runtime 208-muscle geodesic recomputation!
    */
   private evaluateMuscleMetrics() {
     if (!this.meta || !this.currentExercise) return;
-    this.refreshJointPoseCache();
 
     this.liveEffortById.clear();
     if (this.activeEffortCurves.size > 0) {
@@ -2107,17 +2668,24 @@ export class RigStage {
 
     this.liveStretchRatioById.clear();
     this.liveStretchNormById.clear();
-    for (const s of this.stretchStructures) {
-      const restLen = this.restLengthById.get(s.id);
-      if (!restLen || !s.attachments) continue;
-      const currLen = computeMusclePathLength(s.attachments, this.getCachedJointPose);
-      if (currLen > 0) {
-        const ratio = currLen / restLen;
-        this.liveStretchRatioById.set(s.id, ratio);
-        const norm = computeStretchNorm(ratio, threshold, full);
-        if (norm > 0) {
-          this.liveStretchNormById.set(s.id, norm);
-        }
+
+    const prebaked = this.prebakedCurves?.exercises[this.currentExercise.id];
+    if (!prebaked?.stretch) {
+      // Curves asset missing/unavailable -> omit stretch ratios honestly (never fabricate 1.0 or run geodesic fallback)
+      return;
+    }
+
+    const activeMistake = this.isMistake ? this.getActiveMistake() : null;
+    const mistakeOverrides = activeMistake ? prebaked.mistakes?.[activeMistake.id] : undefined;
+
+    for (const [id, baseCurve] of Object.entries(prebaked.stretch)) {
+      const curve = mistakeOverrides?.[id] ?? baseCurve;
+      const ratio = sampleStretchCurve(curve, this.progress);
+      if (ratio === null) continue;
+      this.liveStretchRatioById.set(id, ratio);
+      const norm = computeStretchNorm(ratio, threshold, full);
+      if (norm > 0) {
+        this.liveStretchNormById.set(id, norm);
       }
     }
   }
@@ -2279,7 +2847,14 @@ export class RigStage {
       drawCalls: this.lastDrawCalls,
       isPlaying: this.isPlaying,
       isScrubbing: this.isScrubbing,
-      isXray: this.isXray,
+      isXray: this.anatomyMode === "xray",
+      anatomyMode: this.anatomyMode,
+      qualityMode: this.qualityMode,
+      usingPrebakedCurves: Boolean(
+        this.currentExercise && this.prebakedCurves?.exercises[this.currentExercise.id]
+      ),
+      renderedFrameCount: this.renderedFrameCount,
+      scheduledRafCount: this.scheduledRafCount,
       isMistake: this.isMistake,
       reducedMotion: this.reducedMotion,
       frameSamples: n,
@@ -2290,17 +2865,21 @@ export class RigStage {
     };
   }
 
-  private updateEffortSteam(dt: number) {
+  private shouldRenderSteam(): boolean {
     const ex = this.currentExercise;
-    const shouldRender = Boolean(
+    return Boolean(
       ex?.steamPilot &&
         this.steamEnabled &&
         this.isPlaying &&
         !this.isScrubbing &&
-        !this.isXray &&
+        this.anatomyMode === "muscles" &&
         !this.isMistake &&
         !this.reducedMotion
     );
+  }
+
+  private updateEffortSteam(dt: number) {
+    const shouldRender = this.shouldRenderSteam();
     this.lastSteamActive = shouldRender;
     if (!shouldRender) {
       this.steamSystem.update(dt, false, 0, this.steamEmitterBuf, 0);
@@ -2365,6 +2944,7 @@ export class RigStage {
       this.callbacks.onCalloutPinsUpdate([]);
       return;
     }
+    this.refreshJointPoseCache();
 
     const cw = Math.max(this.container.clientWidth, 1);
     const ch = Math.max(this.container.clientHeight, 1);
@@ -2488,13 +3068,18 @@ export class RigStage {
       return;
     }
     const { shadeMin, isolateShadeMin } = this.meta.palette;
+    const mode = this.anatomyMode;
+    const isXray = mode === "xray";
+    const isBonesOnly = mode === "bones_only";
     const paintedColor = new Map<string, [number, number, number]>();
     const paintedActive = new Map<string, boolean>();
+    const paintedXraySolid = new Map<string, boolean>();
     const hasFocus = this.focusedMuscleIds.size > 0;
 
     // Track fascia surface activations driven by underlying active muscles
     const fasciaColor = new Map<string, [number, number, number]>();
     const fasciaStrength = new Map<string, number>();
+    const fasciaRole = new Map<string, MuscleRole>();
 
     const getStructureActivation = (
       id: string
@@ -2532,16 +3117,19 @@ export class RigStage {
     };
 
     // First pass: collect fascia tint from active underlying muscles (mixed in linear RGB)
-    for (const s of this.meta.structures) {
-      const base = this.defaultColorById.get(s.id) ?? NEUTRAL_MUSCLE_RGB;
-      const act = getStructureActivation(s.id);
-      if (act.role && s.surface && act.intensity > 0.15) {
-        const rgb = mixSrgbInLinearSpace(base, ROLE_PALETTE_RGB[act.role], act.intensity);
-        for (const fId of s.surface) {
-          const prev = fasciaStrength.get(fId) ?? 0;
-          if (act.intensity > prev) {
-            fasciaStrength.set(fId, act.intensity);
-            fasciaColor.set(fId, rgb);
+    if (!isBonesOnly) {
+      for (const s of this.meta.structures) {
+        const base = this.defaultColorById.get(s.id) ?? NEUTRAL_MUSCLE_RGB;
+        const act = getStructureActivation(s.id);
+        if (act.role && s.surface && act.intensity > 0.15) {
+          const rgb = mixSrgbInLinearSpace(base, ROLE_PALETTE_RGB[act.role], act.intensity);
+          for (const fId of s.surface) {
+            const prev = fasciaStrength.get(fId) ?? 0;
+            if (act.intensity > prev) {
+              fasciaStrength.set(fId, act.intensity);
+              fasciaColor.set(fId, rgb);
+              fasciaRole.set(fId, act.role);
+            }
           }
         }
       }
@@ -2549,75 +3137,105 @@ export class RigStage {
 
     for (const s of this.meta.structures) {
       const base = this.defaultColorById.get(s.id) ?? NEUTRAL_MUSCLE_RGB;
-      const act = getStructureActivation(s.id);
+      const act = isBonesOnly ? { role: null, intensity: 0 } : getStructureActivation(s.id);
       const isHovered = s.id === this.lastHoveredId;
-      const isFocused = this.focusedMuscleIds.has(s.id);
+      const isFocused = !isBonesOnly && this.focusedMuscleIds.has(s.id);
 
       let rgb: [number, number, number] = base;
       let isActive = false;
+      let effectiveRole: MuscleRole | null = act.role;
 
-      if (act.role && act.intensity > 0) {
-        // Dim non-focused muscles slightly when user explicitly clicked a target muscle to locate it
-        const effectiveIntensity = hasFocus && !isFocused ? act.intensity * 0.35 : act.intensity;
-        rgb = mixSrgbInLinearSpace(base, ROLE_PALETTE_RGB[act.role], effectiveIntensity);
-        isActive = true;
-      } else if (fasciaColor.has(s.id)) {
-        rgb = hasFocus && !isFocused
-          ? mixSrgbInLinearSpace(base, fasciaColor.get(s.id)!, 0.35)
-          : fasciaColor.get(s.id)!;
-        isActive = true;
-      }
+      if (!isBonesOnly) {
+        if (act.role && act.intensity > 0) {
+          const effectiveIntensity = hasFocus && !isFocused ? act.intensity * 0.35 : act.intensity;
+          rgb = mixSrgbInLinearSpace(base, ROLE_PALETTE_RGB[act.role], effectiveIntensity);
+          isActive = true;
+        } else if (fasciaColor.has(s.id)) {
+          rgb = hasFocus && !isFocused
+            ? mixSrgbInLinearSpace(base, fasciaColor.get(s.id)!, 0.35)
+            : fasciaColor.get(s.id)!;
+          effectiveRole = fasciaRole.get(s.id) ?? null;
+          isActive = true;
+        }
 
-      if (isFocused) {
-        const focusRole: MuscleRole =
-          this.heatViewMode === "stretch"
-            ? "stretch"
-            : (act.role ??
-              this.activeUseRoles.get(s.id)?.role ??
-              this.declaredRoleById.get(s.id) ??
-              "drive");
-        const strongTarget = ROLE_PALETTE_RGB[focusRole];
-        rgb = mixSrgbInLinearSpace(strongTarget, [255, 255, 255], 0.22);
-        isActive = true;
-      } else if (isHovered) {
+        if (isFocused) {
+          const focusRole: MuscleRole =
+            this.heatViewMode === "stretch"
+              ? "stretch"
+              : (act.role ??
+                this.activeUseRoles.get(s.id)?.role ??
+                this.declaredRoleById.get(s.id) ??
+                "drive");
+          const strongTarget = ROLE_PALETTE_RGB[focusRole];
+          rgb = mixSrgbInLinearSpace(strongTarget, [255, 255, 255], 0.22);
+          effectiveRole = focusRole;
+          isActive = true;
+        } else if (isHovered) {
+          rgb = [
+            Math.min(255, rgb[0] + 52),
+            Math.min(255, rgb[1] + 52),
+            Math.min(255, rgb[2] + 52),
+          ];
+        }
+      } else if (isHovered && s.layer === "bones") {
         rgb = [
-          Math.min(255, rgb[0] + 52),
-          Math.min(255, rgb[1] + 52),
-          Math.min(255, rgb[2] + 52),
+          Math.min(255, rgb[0] + 24),
+          Math.min(255, rgb[1] + 24),
+          Math.min(255, rgb[2] + 24),
         ];
       }
 
+      const vis = RigStage.computeCellVisibility(
+        mode,
+        s.layer,
+        effectiveRole,
+        isActive,
+        isHovered,
+        isFocused
+      );
+
       paintedColor.set(s.id, rgb);
       paintedActive.set(s.id, isActive);
+      paintedXraySolid.set(s.id, s.layer !== "bones" && vis.solidAlpha > 0);
 
-      const solidAlpha =
-        !this.isXray || s.layer === "bones" || isActive || isHovered || isFocused ? 255 : 0;
-      const floor = (this.isXray && isActive) || isFocused ? isolateShadeMin : shadeMin;
-      this.paintCell(this.paletteData, s.cell, rgb, solidAlpha, floor);
-      this.paintCell(this.veilPaletteData, s.cell, base, 255, shadeMin);
+      const floor = (isXray && vis.solidAlpha > 0 && s.layer !== "bones") || isFocused ? isolateShadeMin : shadeMin;
+      this.paintCell(this.paletteData, s.cell, rgb, vis.solidAlpha, floor);
+      if (isXray) {
+        this.paintCell(this.veilPaletteData, s.cell, VEIL_GHOST_RGB, vis.veilAlpha, shadeMin);
+      }
     }
 
     for (const patch of this.meta.patches) {
+      if (isBonesOnly) {
+        // Pure skeleton mode: 100% hide every muscle/fascia surface patch (zero fleshy residue!)
+        this.paintCell(this.paletteData, patch.cell, NEUTRAL_MUSCLE_RGB, 0, shadeMin);
+        continue;
+      }
       let chosen: [number, number, number] | null = null;
-      let active = false;
+      let xraySolid = false;
       for (const deepId of patch.deep) {
-        if (paintedActive.get(deepId)) {
+        if (isXray ? paintedXraySolid.get(deepId) : paintedActive.get(deepId)) {
           chosen = paintedColor.get(deepId) ?? null;
-          active = true;
+          xraySolid = Boolean(paintedXraySolid.get(deepId));
           break;
         }
       }
       if (!chosen) {
         chosen = paintedColor.get(patch.covering) ?? NEUTRAL_MUSCLE_RGB;
-        active = Boolean(paintedActive.get(patch.covering));
+        xraySolid = Boolean(paintedXraySolid.get(patch.covering));
       }
-      const alpha = !this.isXray || active ? 255 : 0;
-      this.paintCell(this.paletteData, patch.cell, chosen, alpha, shadeMin);
-      this.paintCell(this.veilPaletteData, patch.cell, NEUTRAL_MUSCLE_RGB, 255, shadeMin);
+      const solidAlpha = !isXray ? 255 : xraySolid ? 255 : 0;
+      const veilAlpha = isXray && solidAlpha === 0 ? 255 : 0;
+      this.paintCell(this.paletteData, patch.cell, chosen, solidAlpha, shadeMin);
+      if (isXray) {
+        this.paintCell(this.veilPaletteData, patch.cell, VEIL_GHOST_RGB, veilAlpha, shadeMin);
+      }
     }
 
     this.paletteTex.needsUpdate = true;
-    this.veilPaletteTex.needsUpdate = true;
+    if (isXray) {
+      this.veilPaletteTex.needsUpdate = true;
+    }
   }
 
   private buildHoverInfo(struct: HMRStructure): PickedStructureInfo {
@@ -2644,18 +3262,43 @@ export class RigStage {
   }
 
   private onPointerMove = (e: PointerEvent) => {
-    if (!this.meta || this.solidMeshes.length === 0) return;
+    this.handlePointerMove(e);
+  };
+
+  handlePointerMove(e: PointerEvent) {
+    if (!this.meta || this.solidMeshes.length === 0 || this.isOrbitDragging) return;
+    // P1-4: Skip heavy 207k-tri full-mesh CPU skinned raycast while HD rig is actively playing
+    if (this.qualityMode === "hd" && this.isPlaying && this.isCurrentExerciseDynamic()) return;
+    const now = performance.now();
+    if (now - this.lastPickMs < POINTER_PICK_THROTTLE_MS) return;
+    this.lastPickMs = now;
+
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
+    const pickTargets =
+      this.anatomyMode === "bones_only" && this.boneOnlyMeshes.length > 0
+        ? this.boneOnlyMeshes
+        : this.solidMeshes.filter((m) => m.visible);
+    if (pickTargets.length === 0) return;
+
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    const hits = this.raycaster.intersectObjects(this.solidMeshes, false);
-    const hit = hits.find((h) => h.uv);
+    const hits = this.raycaster.intersectObjects(pickTargets, false);
+    const hit = hits.find((h) => {
+      if (!h.uv) return false;
+      const cell = Math.floor(h.uv.x * this.meta!.palette.cells);
+      const st = this.structureByCell.get(cell);
+      if (!st) return false;
+      if (this.anatomyMode === "bones_only" && st.layer !== "bones") return false;
+      return true;
+    });
     if (!hit || !hit.uv) {
       if (this.lastHoveredId !== null) {
         this.lastHoveredId = null;
         this.callbacks.onStructureHover?.(null);
+        this.paintPalette();
+        this.requestRender();
       }
       return;
     }
@@ -2667,14 +3310,16 @@ export class RigStage {
       this.lastHoveredId = struct.id;
       this.callbacks.onStructureHover?.(this.buildHoverInfo(struct));
       this.paintPalette();
+      this.requestRender();
     }
-  };
+  }
 
   private onPointerLeave = () => {
     if (this.lastHoveredId !== null) {
       this.lastHoveredId = null;
       this.callbacks.onStructureHover?.(null);
       this.paintPalette();
+      this.requestRender();
     }
   };
 
@@ -2683,17 +3328,20 @@ export class RigStage {
     const h = Math.max(this.container.clientHeight, 1);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(w, h);
     this.steamSystem.setPixelRatio(this.renderer.getPixelRatio());
     if (!this.userMovedCamera && this.currentExercise) {
       this.setCameraPreset(this.currentPreset, true);
     }
     this.emitCalloutPins();
+    this.requestRender();
   }
 
   /** Advance active dynamic playback by dt seconds (respects loop:false end-frame clamp & UI sync) */
   advancePlaybackStep(dt: number) {
-    const ex = this.currentExercise;
+    if (this.isPendingBakedClip) return;
+    const ex = this.getPoseExercise();
     const isDynamicMotion =
       ex !== null &&
       ex.motion.kind !== "static_pose" &&
@@ -2743,12 +3391,71 @@ export class RigStage {
   }
 
   private animate = () => {
-    if (this.disposed) return;
-    this.rafId = requestAnimationFrame(this.animate);
+    this.runAnimationFrame();
+  };
+
+  runAnimationFrame() {
+    this.rafId = 0;
+    if (this.disposed || this.isTabHidden) {
+      this.lastRafTimestampMs = 0;
+      return;
+    }
+
+    const ex = this.getPoseExercise();
+    const isDynamicMotion = this.isCurrentExerciseDynamic();
+    const isDynamicPlaying =
+      ex !== null &&
+      !this.isPendingBakedClip &&
+      this.isPlaying &&
+      !this.isScrubbing &&
+      isDynamicMotion &&
+      (ex.motion.kind !== "baked_clip" || this.activeBakedClip !== null);
+    const hasCameraMotion = this.camTargetPos !== null || this.isControlsMoving || this.isOrbitDragging;
+    const hasActiveSteam = this.shouldRenderSteam();
+    const hasOngoingWork = isDynamicPlaying || hasCameraMotion || hasActiveSteam;
+
+    // True event-driven zero-idle gate: when paused (including paused mistake mode!), static pose,
+    // or settled camera, schedule ZERO rAFs and perform ZERO GPU renders!
+    if (!hasOngoingWork && !this.needsRender) {
+      this.lastRafTimestampMs = 0;
+      this.nextAnimStepMs = 0;
+      this.clock?.getDelta();
+      return;
+    }
+
     const now = performance.now();
+    // Phase-locked 30fps animation clock (exact ~30 steps/s & <= 30 steps/s across 60/120/125/144 Hz,
+    // both during steady playback and during 60fps camera orbit — P1-4!)
+    let animStepDue = false;
+    let animDueAt = 0;
+    if (isDynamicPlaying && !this.skipAdvanceOnce) {
+      if (this.nextAnimStepMs > 0) {
+        animDueAt = this.nextAnimStepMs;
+        animStepDue = now + 0.05 >= animDueAt;
+      } else if (this.lastAnimStepMs > 0) {
+        animDueAt = this.lastAnimStepMs + PLAYBACK_FRAME_INTERVAL_MS;
+        animStepDue = now + 0.05 >= animDueAt;
+      } else {
+        this.lastAnimStepMs = now;
+        this.nextAnimStepMs = now + PLAYBACK_FRAME_INTERVAL_MS;
+      }
+    }
+
+    const renderDue =
+      this.needsRender ||
+      this.skipAdvanceOnce ||
+      animStepDue ||
+      (hasCameraMotion && now - this.lastRenderTimestampMs >= CAMERA_FRAME_INTERVAL_MS - 1.5) ||
+      (!isDynamicPlaying &&
+        hasActiveSteam &&
+        now - this.lastRenderTimestampMs >= PLAYBACK_FRAME_INTERVAL_MS - 1.5);
+    if (!renderDue) {
+      this.scheduleFrame();
+      return;
+    }
+
     if (this.lastRafTimestampMs > 0) {
       const frameDeltaMs = now - this.lastRafTimestampMs;
-      // Preserve ALL consecutive frame intervals including slow frames (no upper cutoff!)
       if (frameDeltaMs > 0) {
         this.frameIntervalsMs[this.frameIntervalCursor] = frameDeltaMs;
         this.frameIntervalCursor = (this.frameIntervalCursor + 1) % this.frameIntervalsMs.length;
@@ -2758,11 +3465,35 @@ export class RigStage {
       }
     }
     this.lastRafTimestampMs = now;
-    const dt = Math.min(this.clock.getDelta(), 0.05);
+    this.lastRenderTimestampMs = now;
+    const dt = Math.min(this.clock.getDelta(), 0.067);
 
-    this.advancePlaybackStep(dt);
+    // Decouple animation advancement (strict <= 30fps even during 60fps camera drag!) &
+    // guarantee newly loaded exercises render progress=0 FIRST before advancing (P1-4 & P2-1).
+    const prevProgress = this.progress;
+    if (this.skipAdvanceOnce) {
+      this.skipAdvanceOnce = false;
+      this.lastAnimStepMs = now;
+      this.nextAnimStepMs = now + PLAYBACK_FRAME_INTERVAL_MS;
+    } else if (animStepDue) {
+      const animDt =
+        this.lastAnimStepMs > 0
+          ? Math.min((now - this.lastAnimStepMs) / 1000, 0.067)
+          : dt;
+      this.lastAnimStepMs = now;
+      const nextDeadline = animDueAt + PLAYBACK_FRAME_INTERVAL_MS;
+      this.nextAnimStepMs =
+        nextDeadline + PLAYBACK_FRAME_INTERVAL_MS < now
+          ? now + PLAYBACK_FRAME_INTERVAL_MS
+          : nextDeadline;
+      this.advancePlaybackStep(animDt);
+    } else if (!isDynamicPlaying) {
+      this.lastAnimStepMs = now;
+      this.nextAnimStepMs = 0;
+    }
+    const progressChanged = Math.abs(this.progress - prevProgress) > 1e-5;
 
-    if (now - this.lastPalettePaintMs > 65) {
+    if (progressChanged && now - this.lastPalettePaintMs > 65) {
       this.lastPalettePaintMs = now;
       this.evaluateMuscleMetrics();
       this.paintPalette();
@@ -2772,17 +3503,25 @@ export class RigStage {
       }
     }
 
-    this.updateEffortSteam(dt);
+    if (hasActiveSteam || this.steamSystem.points.visible) {
+      if (hasActiveSteam) this.refreshJointPoseCache();
+      this.updateEffortSteam(dt);
+    }
 
-    if (now - this.lastMetricsEmitMs > 125) {
+    if (
+      Math.abs(this.progress - this.lastEmittedProgress) > 1e-4 &&
+      now - this.lastMetricsEmitMs > 160
+    ) {
       this.lastMetricsEmitMs = now;
+      this.lastEmittedProgress = this.progress;
       this.emitMuscleMetrics();
       this.callbacks.onProgressUpdate?.(this.progress);
+      this.syncTelemetryAttr();
     }
 
     if (this.camTargetPos && this.camTargetLook) {
-      this.camera.position.lerp(this.camTargetPos, 0.12);
-      this.controls.target.lerp(this.camTargetLook, 0.12);
+      this.camera.position.lerp(this.camTargetPos, 0.16);
+      this.controls.target.lerp(this.camTargetLook, 0.16);
       if (
         this.camera.position.distanceTo(this.camTargetPos) < 0.015 &&
         this.controls.target.distanceTo(this.camTargetLook) < 0.015
@@ -2795,15 +3534,55 @@ export class RigStage {
     }
 
     this.controls.update();
+    const camMoved =
+      this.camera.position.distanceToSquared(this.prevCamPos) > 1e-8 ||
+      this.controls.target.distanceToSquared(this.prevCamTarget) > 1e-8;
+    if (camMoved) {
+      this.prevCamPos.copy(this.camera.position);
+      this.prevCamTarget.copy(this.controls.target);
+    } else if (!this.isOrbitDragging) {
+      this.isControlsMoving = false;
+    }
+
     this.renderer.render(this.scene, this.camera);
     this.lastDrawCalls = this.renderer.info.render.calls;
+    this.renderedFrameCount++;
+    this.needsRender = false;
+    this.awaitingFirstBakedRender = false;
 
-    // Update 3D callout pins after camera & controls update (~25fps)
-    if (this.showAnatomyPins && now - this.lastPinsEmitMs > 40) {
+    // P2-1: If a seek arrived while tab was hidden before the newly bound clip drew its first p=0 frame,
+    // apply it only AFTER frame 0 has been rendered!
+    if (typeof this.pendingSeekProgress === "number") {
+      const deferred = this.pendingSeekProgress;
+      this.pendingSeekProgress = null;
+      this.seekProgress(deferred);
+    }
+
+    // Update 3D callout pins only when camera or pose moved (~20fps)
+    if (this.showAnatomyPins && (progressChanged || camMoved) && now - this.lastPinsEmitMs > 50) {
       this.lastPinsEmitMs = now;
+      this.refreshJointPoseCache();
       this.emitCalloutPins();
     }
-  };
+
+    // Re-evaluate whether another frame is actually needed; if idle, DO NOT schedule rAF!
+    const stillActive =
+      (ex !== null &&
+        this.isPlaying &&
+        !this.isScrubbing &&
+        isDynamicMotion &&
+        (ex.motion.kind !== "baked_clip" || this.activeBakedClip !== null)) ||
+      this.camTargetPos !== null ||
+      this.isControlsMoving ||
+      this.isOrbitDragging ||
+      this.shouldRenderSteam() ||
+      this.needsRender;
+    if (stillActive) {
+      this.scheduleFrame();
+    } else {
+      this.lastRafTimestampMs = 0;
+    }
+  }
 
   /** Read-only snapshot of live 3D rig pose, progress, and active risk markers for host verification */
   getInspectionSnapshot() {
@@ -2832,6 +3611,8 @@ export class RigStage {
       phaseIndex: this.lastReportedPhase,
       cameraPreset: this.currentPreset,
       heatViewMode: this.heatViewMode,
+      anatomyMode: this.anatomyMode,
+      qualityMode: this.qualityMode,
       isMistake: this.isMistake,
       activeMistakeId: activeMistake?.id ?? null,
       focusedMuscleIds: [...this.focusedMuscleIds],
@@ -2847,6 +3628,10 @@ export class RigStage {
     this.resizeObserver.disconnect();
     this.renderer.domElement.removeEventListener("pointermove", this.onPointerMove);
     this.renderer.domElement.removeEventListener("pointerleave", this.onPointerLeave);
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    }
+    this.disposeCurrentRigScene();
     this.controls.dispose();
     this.steamSystem.dispose();
     this.paletteTex?.dispose();

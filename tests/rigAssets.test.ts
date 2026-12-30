@@ -6,7 +6,8 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "meshoptimizer/meshopt_decoder.module.js";
 import { EXERCISES } from "../src/data/exercises";
 import { RigStage } from "../src/three/RigStage";
-import type { BakedClipData, ExerciseSpec, JointAnglesMap } from "../src/types/exercise";
+import { computeMusclePathLength, sampleStretchCurve, type HMRAttachment } from "../src/three/muscleMetrics";
+import type { BakedClipData, ExerciseSpec, JointAnglesMap, PrebakedCurvesBundle } from "../src/types/exercise";
 
 interface JointMeta {
   name: string;
@@ -44,7 +45,7 @@ interface AnchorMeta {
 
 interface AssetMeta {
   joints: JointMeta[];
-  structures: { id: string; base?: string; layer: string; group?: string; attachments?: unknown[] }[];
+  structures: { id: string; base?: string; layer: string; group?: string; attachments?: HMRAttachment[] }[];
   anchors: Record<string, AnchorMeta>;
   poses: Record<string, PoseMeta>;
   setups: Record<string, { props: SetupPropMeta[] }>;
@@ -226,6 +227,17 @@ function evalExercisePose(
     }
 
     if (mistake) {
+      const hasGoblet = ex.prop === "goblet_dumbbell";
+      const uaL = hasGoblet ? bones.get("upper_arm_l") : undefined;
+      const uaR = hasGoblet ? bones.get("upper_arm_r") : undefined;
+      const preUaL = new THREE.Quaternion();
+      const preUaR = new THREE.Quaternion();
+      if (uaL && uaR) {
+        rig.updateMatrixWorld(true);
+        uaL.getWorldQuaternion(preUaL);
+        uaR.getWorldQuaternion(preUaR);
+      }
+
       const w = ex.motion.isStaticHold ? 1.0 : 0.35 + 0.65 * computeWave(progress);
       if (mistake.rootOffset) {
         const rb = bones.get("root");
@@ -236,6 +248,23 @@ function evalExercisePose(
         }
       }
       applyAngles(mistake.offsets, w, false);
+
+      if (uaL && uaR && uaL.parent && uaR.parent) {
+        rig.updateMatrixWorld(true);
+        const qParL = new THREE.Quaternion();
+        const qParR = new THREE.Quaternion();
+        uaL.parent.getWorldQuaternion(qParL);
+        uaR.parent.getWorldQuaternion(qParR);
+        uaL.quaternion.copy(qParL).invert().multiply(preUaL).normalize();
+        uaR.quaternion.copy(qParR).invert().multiply(preUaR).normalize();
+        for (const ej of easeJoints) {
+          if (ej.ease?.of === "upper_arm_l" || ej.ease?.of === "upper_arm_r") {
+            const pb = bones.get(ej.ease.of);
+            const eb = bones.get(ej.name);
+            if (pb && eb) eb.quaternion.identity().slerp(pb.quaternion, ej.ease.share);
+          }
+        }
+      }
     }
   } else if (ex.motion.kind === "static_pose") {
     const pose = meta.poses[ex.motion.poseName];
@@ -1184,6 +1213,7 @@ describe("rigAssets GLB biomechanics & framing verification", () => {
     evalExercisePose(goblet, 0.5, false, 0);
     for (const sm of skinnedMeshes) sm.skeleton.update();
     let tipMaxZ = -Infinity;
+    let tipAtMaxZX = 0;
     let tipAtMaxZY = 0;
     for (const fv of fingerVertsL) {
       v.fromBufferAttribute(fv.sm.geometry.attributes.position, fv.idx);
@@ -1191,10 +1221,11 @@ describe("rigAssets GLB biomechanics & framing verification", () => {
       v.applyMatrix4(fv.sm.matrixWorld);
       if (v.z > tipMaxZ) {
         tipMaxZ = v.z;
+        tipAtMaxZX = v.x;
         tipAtMaxZY = v.y;
       }
     }
-    const fakeDbPos = new THREE.Vector3(0, tipAtMaxZY + 0.002, tipMaxZ + 0.055);
+    const fakeDbPos = new THREE.Vector3(tipAtMaxZX * 0.5, tipAtMaxZY + 0.002, tipMaxZ + 0.042);
     let fakeFingerDist = Infinity;
     for (const fv of fingerVertsL) {
       v.fromBufferAttribute(fv.sm.geometry.attributes.position, fv.idx);
@@ -1944,7 +1975,11 @@ describe("rigAssets GLB biomechanics & framing verification", () => {
       stage.lastDrawCalls = 9;
       stage.lastSteamActive = false;
       stage.steamEnabled = false;
-      stage.isXray = false;
+      stage.anatomyMode = "muscles";
+      stage.qualityMode = "lite";
+      stage.renderedFrameCount = 0;
+      stage.prebakedCurves = null;
+      stage.clock = new THREE.Clock();
       stage.reducedMotion = false;
       stage.steamSortedScratch = new Float32Array(180);
       stage.resetFrameBenchmark = () => {};
@@ -1963,10 +1998,11 @@ describe("rigAssets GLB biomechanics & framing verification", () => {
       playStateEvents.length = 0;
       clipEvents.length = 0;
       (stage.setExercise as (ex: typeof goblet, resetCam: boolean) => void)(goblet, false);
-      expect(stage.activeBakedClip).toBeNull();
-      expect(stage.progress).toBe(0);
+      expect(stage.isPendingBakedClip).toBe(true);
+      // P2-1: Previous committed progress (1) stays preserved stably while awaiting uncached baked_clip!
+      expect(stage.progress).toBe(1);
       (stage.advancePlaybackStep as (dt: number) => void)(5.0);
-      expect(stage.progress).toBe(0);
+      expect(stage.progress).toBe(1);
       expect(stage.isPlaying).toBe(true);
       expect(playStateEvents).toEqual([]);
 
@@ -2015,7 +2051,11 @@ describe("rigAssets GLB biomechanics & framing verification", () => {
     stage.steamEnabled = true;
     stage.isPlaying = true;
     stage.isScrubbing = false;
-    stage.isXray = false;
+    stage.anatomyMode = "muscles";
+    stage.qualityMode = "lite";
+    stage.renderedFrameCount = 0;
+    stage.prebakedCurves = null;
+    stage.clock = new THREE.Clock();
     stage.isMistake = false;
     stage.reducedMotion = false;
     stage.progress = 0.55;
@@ -2039,7 +2079,8 @@ describe("rigAssets GLB biomechanics & framing verification", () => {
     };
     stage.steamSortedScratch = new Float32Array(180);
     stage.veilMeshes = [];
-    stage.boneMesh = null;
+    stage.boneOnlyMeshes = [];
+    stage.nonBoneMeshes = [];
     stage.applyCurrentFramePose = () => {};
     stage.evaluateMuscleMetrics = () => {};
     stage.paintPalette = () => {};
@@ -2116,6 +2157,1213 @@ describe("rigAssets GLB biomechanics & framing verification", () => {
     const tel = (stage.getSteamTelemetry as () => { maxMs: number; recentIntervalsMs: number[] })();
     expect(tel.recentIntervalsMs).toEqual([16.5, 285.4, 17.2]);
     expect(tel.maxMs).toBeCloseTo(285.4, 1);
+
+    // M2-04A: bones_only mode also immediately dismisses steam
+    (stage.setReducedMotion as (r: boolean) => void)(false);
+    (stage.setAnatomyMode as (m: "muscles" | "xray" | "bones_only") => void)("muscles");
+    stepActive();
+    expect(steamSys.points.visible).toBe(true);
+    (stage.setAnatomyMode as (m: "muscles" | "xray" | "bones_only") => void)("bones_only");
+    expect(stage.lastSteamActive).toBe(false);
+    expect(steamSys.points.visible).toBe(false);
+
+    steamSys.dispose();
+  });
+
+  it("M2-04A P1-5 & P1-6: Goblet Squat enforces <= 0.5 mm LOCAL hand_l/hand_r frame rigid lock across ALL 229 frames/half-frames (correct + all 3 mistakes), real 10-finger hex-head contact, 30-finger DOF limits, and floating-finger negative control", () => {
+    const goblet = EXERCISES.find((e) => e.id === "dumbbell_goblet_squat")!;
+    const clipUrl = goblet.motion.kind === "baked_clip" ? goblet.motion.clipUrl : "";
+    const clip = bakedClipMap.get(clipUrl)!;
+    const propBinding = bakedPropBindingsMap.get(clipUrl)!.get("goblet_dumbbell")!;
+
+    // 1. All 30 finger joints must be present, curled within physiological limits
+    const fingerBases = [
+      "index_01", "index_02", "index_03",
+      "middle_01", "middle_02", "middle_03",
+      "ring_01", "ring_02", "ring_03",
+      "little_01", "little_02", "little_03",
+      "thumb_01", "thumb_02", "thumb_03",
+    ];
+    for (const base of fingerBases) {
+      for (const side of ["l", "r"]) {
+        const fj = `${base}_${side}`;
+        expect(clip.rotations[fj], `Missing finger track ${fj}`).toBeDefined();
+      }
+    }
+
+    // Helper: extract exact production top hex head triangles (`top_plate` + `top_cap`) and
+    // 5-part convex polyhedra from RigStage.createGobletDumbbellGroup() (P1-6!)
+    const prodGobletGroup = RigStage.createGobletDumbbellGroup();
+    prodGobletGroup.updateMatrixWorld(true);
+    const prodConvexParts = RigStage.buildGobletConvexParts();
+    const topHeadTris: THREE.Triangle[] = [];
+    for (const child of prodGobletGroup.children) {
+      if (child.name !== "goblet_top_plate" && child.name !== "goblet_top_cap") continue;
+      const mesh = child as THREE.Mesh;
+      const g = mesh.geometry;
+      const pAttr = g.attributes.position;
+      const idxAttr = g.index;
+      const triCount = idxAttr ? idxAttr.count / 3 : pAttr.count / 3;
+      for (let ti = 0; ti < triCount; ti++) {
+        const i0 = idxAttr ? idxAttr.getX(ti * 3) : ti * 3;
+        const i1 = idxAttr ? idxAttr.getX(ti * 3 + 1) : ti * 3 + 1;
+        const i2 = idxAttr ? idxAttr.getX(ti * 3 + 2) : ti * 3 + 2;
+        const a = new THREE.Vector3().fromBufferAttribute(pAttr, i0).applyMatrix4(mesh.matrixWorld);
+        const b = new THREE.Vector3().fromBufferAttribute(pAttr, i1).applyMatrix4(mesh.matrixWorld);
+        const c = new THREE.Vector3().fromBufferAttribute(pAttr, i2).applyMatrix4(mesh.matrixWorld);
+        topHeadTris.push(new THREE.Triangle(a, b, c));
+      }
+    }
+    expect(topHeadTris.length).toBeGreaterThan(0);
+
+    const tmpClosest = new THREE.Vector3();
+    const tmpLocalV = new THREE.Vector3();
+    const distToProdTopHeadM = (lx: number, ly: number, lz: number): number => {
+      tmpLocalV.set(lx, ly, lz);
+      let bestSq = Infinity;
+      for (let i = 0; i < topHeadTris.length; i++) {
+        topHeadTris[i].closestPointToPoint(tmpLocalV, tmpClosest);
+        const dSq = tmpLocalV.distanceToSquared(tmpClosest);
+        if (dSq < bestSq) bestSq = dSq;
+      }
+      return Math.sqrt(bestSq);
+    };
+
+    const collectFingerTipVerts = (bnames: string[]) => {
+      const set = new Set(bnames);
+      const out: { sm: THREE.SkinnedMesh; idx: number }[] = [];
+      for (const sm of skinnedMeshes) {
+        const si = sm.geometry.attributes.skinIndex;
+        const sw = sm.geometry.attributes.skinWeight;
+        const bn = sm.skeleton.bones.map((b) => b.name);
+        for (let i = 0; i < sm.geometry.attributes.position.count; i++) {
+          let sum = 0;
+          for (let k = 0; k < 4; k++) {
+            if (set.has(bn[si.getComponent(i, k)])) sum += sw.getComponent(i, k);
+          }
+          if (sum >= 0.5) out.push({ sm, idx: i });
+        }
+      }
+      return out;
+    };
+    const all10FingerTips: Record<string, { sm: THREE.SkinnedMesh; idx: number }[]> = {};
+    for (const side of ["l", "r"]) {
+      for (const fn of ["index", "middle", "ring", "little", "thumb"]) {
+        all10FingerTips[`${fn}_${side}`] = collectFingerTipVerts([`${fn}_02_${side}`, `${fn}_03_${side}`]);
+      }
+    }
+
+    const measureFingerTipDistsMm = (dbPos: THREE.Vector3) => {
+      for (const sm of skinnedMeshes) sm.skeleton.update();
+      const v = new THREE.Vector3();
+      const out: Record<string, number> = {};
+      for (const [k, verts] of Object.entries(all10FingerTips)) {
+        let best = Infinity;
+        for (const it of verts) {
+          v.fromBufferAttribute(it.sm.geometry.attributes.position, it.idx);
+          it.sm.applyBoneTransform(it.idx, v);
+          v.applyMatrix4(it.sm.matrixWorld);
+          const d = distToProdTopHeadM(v.x - dbPos.x, v.y - dbPos.y, v.z - dbPos.z);
+          if (d < best) best = d;
+        }
+        out[k] = best * 1000;
+      }
+      return out;
+    };
+
+    // Provably exact per-bone rest radius + per-mesh max edge length for lossless 916-sample broadphase
+    resetBones();
+    rig.updateMatrixWorld(true);
+    const meshBroadphase = skinnedMeshes.map((sm) => {
+      sm.skeleton.update();
+      const pos = sm.geometry.attributes.position;
+      const si = sm.geometry.attributes.skinIndex;
+      const sw = sm.geometry.attributes.skinWeight;
+      const idxAttr = sm.geometry.index;
+      const bList = sm.skeleton.bones;
+      const restBonePos = bList.map((b) => b.getWorldPosition(new THREE.Vector3()));
+      const boneMaxRad = new Float32Array(bList.length);
+      const restWorldPts = new Float32Array(pos.count * 3);
+      const v = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i);
+        sm.applyBoneTransform(i, v);
+        v.applyMatrix4(sm.matrixWorld);
+        restWorldPts[i * 3] = v.x;
+        restWorldPts[i * 3 + 1] = v.y;
+        restWorldPts[i * 3 + 2] = v.z;
+        for (let k = 0; k < 4; k++) {
+          if (sw.getComponent(i, k) > 1e-4) {
+            const bi = si.getComponent(i, k);
+            const d = v.distanceTo(restBonePos[bi]);
+            if (d > boneMaxRad[bi]) boneMaxRad[bi] = d;
+          }
+        }
+      }
+      let maxEdge = 0;
+      const triCount = idxAttr ? idxAttr.count / 3 : pos.count / 3;
+      for (let ti = 0; ti < triCount; ti++) {
+        const i0 = idxAttr ? idxAttr.getX(ti * 3) : ti * 3;
+        const i1 = idxAttr ? idxAttr.getX(ti * 3 + 1) : ti * 3 + 1;
+        const i2 = idxAttr ? idxAttr.getX(ti * 3 + 2) : ti * 3 + 2;
+        const d01 = Math.hypot(
+          restWorldPts[i0 * 3] - restWorldPts[i1 * 3],
+          restWorldPts[i0 * 3 + 1] - restWorldPts[i1 * 3 + 1],
+          restWorldPts[i0 * 3 + 2] - restWorldPts[i1 * 3 + 2]
+        );
+        const d12 = Math.hypot(
+          restWorldPts[i1 * 3] - restWorldPts[i2 * 3],
+          restWorldPts[i1 * 3 + 1] - restWorldPts[i2 * 3 + 1],
+          restWorldPts[i1 * 3 + 2] - restWorldPts[i2 * 3 + 2]
+        );
+        const d20 = Math.hypot(
+          restWorldPts[i2 * 3] - restWorldPts[i0 * 3],
+          restWorldPts[i2 * 3 + 1] - restWorldPts[i0 * 3 + 1],
+          restWorldPts[i2 * 3 + 2] - restWorldPts[i0 * 3 + 2]
+        );
+        if (d01 > maxEdge) maxEdge = d01;
+        if (d12 > maxEdge) maxEdge = d12;
+        if (d20 > maxEdge) maxEdge = d20;
+      }
+      return { sm, boneMaxRad, maxEdge, boneActive: new Uint8Array(bList.length), vertActive: new Uint8Array(pos.count), localPts: new Float32Array(pos.count * 3) };
+    });
+
+    const FLOAT_TOL_M = 1e-4;
+    const DB_BOUND_RAD = 0.25;
+    const tmpBV = new THREE.Vector3();
+    const tmpVert = new THREE.Vector3();
+
+    const checkAll5PartCollision = (dbPos: THREE.Vector3): { maxPenM: number; triHits: number } => {
+      let maxPenM = 0;
+      let triHits = 0;
+      for (const mb of meshBroadphase) {
+        const { sm, boneMaxRad, maxEdge, boneActive, vertActive, localPts } = mb;
+        const bList = sm.skeleton.bones;
+        let anyBone = false;
+        for (let bi = 0; bi < bList.length; bi++) {
+          bList[bi].getWorldPosition(tmpBV);
+          if (tmpBV.distanceTo(dbPos) <= boneMaxRad[bi] + DB_BOUND_RAD + maxEdge) {
+            boneActive[bi] = 1;
+            anyBone = true;
+          } else {
+            boneActive[bi] = 0;
+          }
+        }
+        if (!anyBone) continue;
+        sm.skeleton.update();
+        const pos = sm.geometry.attributes.position;
+        const si = sm.geometry.attributes.skinIndex;
+        const sw = sm.geometry.attributes.skinWeight;
+        for (let i = 0; i < pos.count; i++) {
+          let active = 0;
+          for (let k = 0; k < 4; k++) {
+            if (sw.getComponent(i, k) > 1e-4 && boneActive[si.getComponent(i, k)]) {
+              active = 1;
+              break;
+            }
+          }
+          vertActive[i] = active;
+          if (!active) continue;
+          tmpVert.fromBufferAttribute(pos, i);
+          sm.applyBoneTransform(i, tmpVert);
+          tmpVert.applyMatrix4(sm.matrixWorld);
+          const lx = tmpVert.x - dbPos.x;
+          const ly = tmpVert.y - dbPos.y;
+          const lz = tmpVert.z - dbPos.z;
+          localPts[i * 3] = lx;
+          localPts[i * 3 + 1] = ly;
+          localPts[i * 3 + 2] = lz;
+          if (Math.abs(lx) > 0.11 || Math.abs(lz) > 0.11 || ly > 0.09 || ly < -0.23) continue;
+          for (let pi = 0; pi < prodConvexParts.length; pi++) {
+            const sd = RigStage.pointConvexSignedDist(lx, ly, lz, prodConvexParts[pi]);
+            if (-sd > maxPenM) maxPenM = -sd;
+          }
+        }
+        const idxAttr = sm.geometry.index;
+        const triCount = idxAttr ? idxAttr.count / 3 : pos.count / 3;
+        for (let ti = 0; ti < triCount; ti++) {
+          const i0 = idxAttr ? idxAttr.getX(ti * 3) : ti * 3;
+          const i1 = idxAttr ? idxAttr.getX(ti * 3 + 1) : ti * 3 + 1;
+          const i2 = idxAttr ? idxAttr.getX(ti * 3 + 2) : ti * 3 + 2;
+          if (!vertActive[i0] && !vertActive[i1] && !vertActive[i2]) continue;
+          // Ensure all 3 vertices of an active triangle are transformed
+          for (const vi of [i0, i1, i2]) {
+            if (!vertActive[vi]) {
+              tmpVert.fromBufferAttribute(pos, vi);
+              sm.applyBoneTransform(vi, tmpVert);
+              tmpVert.applyMatrix4(sm.matrixWorld);
+              localPts[vi * 3] = tmpVert.x - dbPos.x;
+              localPts[vi * 3 + 1] = tmpVert.y - dbPos.y;
+              localPts[vi * 3 + 2] = tmpVert.z - dbPos.z;
+              vertActive[vi] = 1;
+            }
+          }
+          const x0 = localPts[i0 * 3], y0 = localPts[i0 * 3 + 1], z0 = localPts[i0 * 3 + 2];
+          const x1 = localPts[i1 * 3], y1 = localPts[i1 * 3 + 1], z1 = localPts[i1 * 3 + 2];
+          const x2 = localPts[i2 * 3], y2 = localPts[i2 * 3 + 1], z2 = localPts[i2 * 3 + 2];
+          if (Math.max(x0, x1, x2) < -0.11 || Math.min(x0, x1, x2) > 0.11) continue;
+          if (Math.max(y0, y1, y2) < -0.23 || Math.min(y0, y1, y2) > 0.09) continue;
+          if (Math.max(z0, z1, z2) < -0.11 || Math.min(z0, z1, z2) > 0.11) continue;
+          const a: [number, number, number] = [x0, y0, z0];
+          const b: [number, number, number] = [x1, y1, z1];
+          const c: [number, number, number] = [x2, y2, z2];
+          for (let pi = 0; pi < prodConvexParts.length; pi++) {
+            if (RigStage.triangleIntersectsConvex(a, b, c, prodConvexParts[pi], FLOAT_TOL_M)) {
+              triHits++;
+            }
+          }
+        }
+      }
+      return { maxPenM, triHits };
+    };
+
+    // 2. Across ALL 916 samples (229 samples x [correct + all 3 mistakes]), assert:
+    //    - local hand_l & hand_r drift <= 0.5 mm
+    //    - all 10 fingers contact production top hex head triangles <= 6.0 mm
+    //    - all 8 four-finger PIP curls >= 6 deg, bilateral thumb opposition, and all 30 finger physiological limits
+    //    - 0 vertex penetration & 0 triangle intersections against ALL 5 production dumbbell convex parts!
+    const totalSamples = clip.frames * 2 - 1;
+    const ancL = meta.anchors.flat_palm_l;
+    const ancR = meta.anchors.flat_palm_r;
+    const handL = bones.get("hand_l")!;
+    const handR = bones.get("hand_r")!;
+
+    let refLocalL: THREE.Vector3 | null = null;
+    let refLocalR: THREE.Vector3 | null = null;
+
+    const scenarios: { label: string; isMistake: boolean; mIdx: number }[] = [
+      { label: "correct", isMistake: false, mIdx: 0 },
+      ...goblet.motion.mistakes.map((mv, idx) => ({ label: mv.id, isMistake: true, mIdx: idx })),
+    ];
+
+    // Cache validated finger joint quaternions to keep per-sample 30-joint DOF fitting exact & fast
+    const fingerFitCache = new Map<string, { angles: Record<string, number>; residualDeg: number }>();
+    const assertAll30FingerJoints = (tag: string) => {
+      for (const side of ["l", "r"]) {
+        for (const base of fingerBases) {
+          const fj = `${base}_${side}`;
+          const q = bones.get(fj)!.quaternion;
+          const cacheKey = `${fj}:${q.x.toFixed(5)},${q.y.toFixed(5)},${q.z.toFixed(5)},${q.w.toFixed(5)}`;
+          let fit = fingerFitCache.get(cacheKey);
+          if (!fit) {
+            const jm = jointMap.get(fj)!;
+            const dQ = restQuats.get(fj)!.clone().invert().multiply(q).normalize();
+            fit = fitJointDofsUnconstrained(jm, dQ);
+            fingerFitCache.set(cacheKey, fit);
+          }
+          expect(fit.residualDeg, `${tag} ${fj} DOF residual`).toBeLessThan(1.0);
+          const jm = jointMap.get(fj)!;
+          for (const [dk, dv] of Object.entries(fit.angles)) {
+            const lim = jm.limits?.[dk]?.limit;
+            if (lim) {
+              expect(dv, `${tag} ${fj}.${dk} >= ${lim[0]}`).toBeGreaterThanOrEqual(lim[0] - 0.5);
+              expect(dv, `${tag} ${fj}.${dk} <= ${lim[1]}`).toBeLessThanOrEqual(lim[1] + 0.5);
+            }
+          }
+          if (base === "index_02" || base === "middle_02" || base === "ring_02" || base === "little_02") {
+            expect(fit.angles.flexion, `${tag} ${fj} PIP curl >= 6 deg`).toBeGreaterThanOrEqual(6);
+          } else if (base === "thumb_01") {
+            expect(fit.angles.abduction, `${tag} ${fj} thumb opposition abduction >= 5 deg`).toBeGreaterThanOrEqual(5);
+          } else if (base === "thumb_02") {
+            expect(fit.angles.flexion, `${tag} ${fj} thumb opposition flexion >= 5 deg`).toBeGreaterThanOrEqual(5);
+          }
+        }
+      }
+    };
+
+    for (const sc of scenarios) {
+      let maxLocalDriftLMm = 0;
+      let maxLocalDriftRMm = 0;
+      for (let si = 0; si < totalSamples; si++) {
+        const p = si / (totalSamples - 1);
+        const t = p * clip.duration;
+
+        // Evaluate base frame to get base midPalm & prop track position
+        evalExercisePose(goblet, p, false, 0);
+        const prePL = new THREE.Vector3(...ancL.offset!).applyMatrix4(bones.get(ancL.joint!)!.matrixWorld);
+        const prePR = new THREE.Vector3(...ancR.offset!).applyMatrix4(bones.get(ancR.joint!)!.matrixWorld);
+        const preMid = prePL.add(prePR).multiplyScalar(0.5);
+        const dbPosArr = propBinding.pos.evaluate(t);
+        const dbPos = new THREE.Vector3(dbPosArr[0], dbPosArr[1], dbPosArr[2]);
+
+        if (sc.isMistake) {
+          evalExercisePose(goblet, p, true, sc.mIdx);
+          const postPL = new THREE.Vector3(...ancL.offset!).applyMatrix4(bones.get(ancL.joint!)!.matrixWorld);
+          const postPR = new THREE.Vector3(...ancR.offset!).applyMatrix4(bones.get(ancR.joint!)!.matrixWorld);
+          const postMid = postPL.add(postPR).multiplyScalar(0.5);
+          dbPos.add(postMid.sub(preMid));
+        }
+
+        const invHL = handL.matrixWorld.clone().invert();
+        const invHR = handR.matrixWorld.clone().invert();
+        const locL = dbPos.clone().applyMatrix4(invHL);
+        const locR = dbPos.clone().applyMatrix4(invHR);
+
+        if (!refLocalL || !refLocalR) {
+          refLocalL = locL.clone();
+          refLocalR = locR.clone();
+        } else {
+          maxLocalDriftLMm = Math.max(maxLocalDriftLMm, locL.distanceTo(refLocalL) * 1000);
+          maxLocalDriftRMm = Math.max(maxLocalDriftRMm, locR.distanceTo(refLocalR) * 1000);
+        }
+
+        // Verify production top hex head triangle contact of ALL 10 fingers across ALL 916 samples
+        const dists = measureFingerTipDistsMm(dbPos);
+        for (const [fKey, mm] of Object.entries(dists)) {
+          expect(mm, `goblet[${sc.label}] sample=${si} ${fKey} dist to production top hex head`).toBeLessThanOrEqual(6.0);
+        }
+
+        // Verify 4-finger curl, bilateral thumb opposition & all 30 finger physiological limits at every sample
+        assertAll30FingerJoints(`goblet[${sc.label}]#${si}`);
+
+        // Verify 0 vertex penetration & 0 triangle intersections against ALL 5 production dumbbell parts at every sample
+        const col = checkAll5PartCollision(dbPos);
+        expect(col.maxPenM, `goblet[${sc.label}] sample=${si} vertex pen`).toBeLessThanOrEqual(FLOAT_TOL_M);
+        expect(col.triHits, `goblet[${sc.label}] sample=${si} triangle hits`).toBe(0);
+      }
+      expect(maxLocalDriftLMm, `goblet[${sc.label}] local hand_l drift`).toBeLessThanOrEqual(0.5);
+      expect(maxLocalDriftRMm, `goblet[${sc.label}] local hand_r drift`).toBeLessThanOrEqual(0.5);
+    }
+
+    // 3. Negative control: curling a SINGLE finger (index_l) into open air away from the hex head
+    // MUST be rejected by the exact same <= 6.0 mm production triangle contact assertion!
+    evalExercisePose(goblet, 0.5, false, 0);
+    const baseDbArr = propBinding.pos.evaluate(0.5 * clip.duration);
+    const baseDb = new THREE.Vector3(baseDbArr[0], baseDbArr[1], baseDbArr[2]);
+    // Extend MCP slightly backward (-25 deg) while keeping PIP/DIP curled -> curled-but-floating single finger!
+    bones.get("index_01_l")!.quaternion.copy(restQuats.get("index_01_l")!).multiply(composeJoint("index_01_l", { flexion: -25 }));
+    rig.updateMatrixWorld(true);
+    const singleFloatingDists = measureFingerTipDistsMm(baseDb);
+    expect(singleFloatingDists.index_l).toBeGreaterThan(6.0);
+    expect(singleFloatingDists.middle_l).toBeLessThanOrEqual(6.0);
+  }, 120000);
+
+  it("M2-04A P1-1: pre-baked curves.json matches offline geodesic ground truth <= 0.002 across ALL 17 exercises x 208 muscles (ALL nodes, ALL mid-nodes, p=0.05, and all mistakes) and frames both lite & hd GLBs + props in front & side views without clipping", async () => {
+    const curvesPath = path.resolve(process.cwd(), "public/assets/clips/curves.json");
+    const raw = JSON.parse(fs.readFileSync(curvesPath, "utf8"));
+    const bundle: PrebakedCurvesBundle = RigStage.validatePrebakedCurvesBundle(
+      raw,
+      expectedSkeletonSha256,
+      EXERCISES.map((e) => e.id)
+    );
+
+    // Compute exact rest lengths for all 208 eligible skeletal muscles
+    const poseCache = new Map<string, { position: THREE.Vector3; quaternion: THREE.Quaternion; matrixWorld: THREE.Matrix4 }>();
+    for (const [n, b] of bones) {
+      poseCache.set(n, { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), matrixWorld: b.matrixWorld });
+    }
+    const refreshPoses = () => {
+      for (const [n, b] of bones) {
+        const e = poseCache.get(n)!;
+        b.getWorldPosition(e.position);
+        b.getWorldQuaternion(e.quaternion);
+      }
+    };
+    const stretchStructs = meta.structures.filter(
+      (s) => s.layer === "muscles" && s.group !== "chewing_muscles" && s.attachments && s.attachments.length >= 2
+    );
+    resetBones();
+    rig.updateMatrixWorld(true);
+    refreshPoses();
+    const restLen = new Map<string, number>();
+    for (const s of stretchStructs) {
+      const l = computeMusclePathLength(s.attachments!, (jn) => poseCache.get(jn));
+      if (l > 1e-4) restLen.set(s.id, l);
+    }
+
+    let worstErr = 0;
+    let worstDetail = "";
+
+    for (const ex of EXERCISES) {
+      const entry = bundle.exercises[ex.id];
+      const isStatic =
+        ex.motion.kind === "static_pose" ||
+        (ex.motion.kind === "baked_clip" && Boolean(ex.motion.isStaticHold));
+      // Zero-skip: check EVERY node i/(N-1), EVERY half-node (i+0.5)/(N-1), PLUS explicit p=0.05!
+      const progs: number[] = isStatic ? [0] : [];
+      if (!isStatic) {
+        const N = entry.stretchSamples;
+        for (let i = 0; i < N; i++) {
+          progs.push(i / (N - 1));
+          if (i + 1 < N) progs.push((i + 0.5) / (N - 1));
+        }
+        progs.push(0.05);
+      }
+
+      // Verify correct mode + all mistake variants against offline geodesic truth
+      const modes: { mId: string | null; isMistake: boolean; mIdx: number }[] = [
+        { mId: null, isMistake: false, mIdx: 0 },
+        ...ex.motion.mistakes.map((mv, idx) => ({ mId: mv.id, isMistake: true, mIdx: idx })),
+      ];
+
+      for (const mode of modes) {
+        for (const p of progs) {
+          evalExercisePose(ex, p, mode.isMistake, mode.mIdx);
+          refreshPoses();
+          const mOverrides = mode.mId ? entry.mistakes?.[mode.mId] : undefined;
+          for (const s of stretchStructs) {
+            const rl = restLen.get(s.id);
+            if (!rl) continue;
+            const truth = computeMusclePathLength(s.attachments!, (jn) => poseCache.get(jn)) / rl;
+            const curve = mOverrides?.[s.id] ?? entry.stretch[s.id];
+            const sampled = sampleStretchCurve(curve, p);
+            if (sampled === null) {
+              throw new Error(`Missing curve ${ex.id}[${mode.mId ?? "correct"}].${s.id}`);
+            }
+            const err = Math.abs(sampled - truth);
+            if (err > worstErr) {
+              worstErr = err;
+              worstDetail = `${ex.id}[${mode.mId ?? "correct"}].${s.id} @ p=${p}: truth=${truth.toFixed(5)} sampled=${sampled!.toFixed(5)}`;
+            }
+          }
+        }
+      }
+    }
+    expect(worstErr, `Max stretch curve error exceeded 0.002 (${worstDetail})`).toBeLessThanOrEqual(0.002);
+
+    // Verify stored curves.json bounds strictly contain BOTH `lite` AND `hd` GLB vertices + active props
+    // across normal AND mistake keyframes AND frame zero-clipping in BOTH `front` and `side` views!
+    const liteBuf = fs.readFileSync(
+      path.resolve(process.cwd(), "public/assets/human-muscle-rig/human-muscle-rig.lite.meshopt.glb")
+    );
+    const barBuf = fs.readFileSync(
+      path.resolve(process.cwd(), "public/assets/human-muscle-rig/human-muscle-rig.setup.pullup_bar.glb")
+    );
+    const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+    const liteGltf = await new Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }>((res, rej) =>
+      loader.parse(liteBuf.buffer.slice(liteBuf.byteOffset, liteBuf.byteOffset + liteBuf.byteLength), "", res, rej)
+    );
+    const barGltf = await new Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }>((res, rej) =>
+      loader.parse(barBuf.buffer.slice(barBuf.byteOffset, barBuf.byteOffset + barBuf.byteLength), "", res, rej)
+    );
+    const liteMeshes: THREE.SkinnedMesh[] = [];
+    const liteBones = new Map<string, THREE.Bone>();
+    liteGltf.scene.traverse((o) => {
+      if ((o as THREE.Bone).isBone) liteBones.set(o.name, o as THREE.Bone);
+      if ((o as THREE.SkinnedMesh).isSkinnedMesh) liteMeshes.push(o as THREE.SkinnedMesh);
+    });
+    const prodGobletProp = RigStage.createGobletDumbbellGroup();
+    const wallPropObj = RigStage.buildSetupGroup(meta.setups?.wall);
+    const doorwayPropObj = RigStage.buildSetupGroup(meta.setups?.doorway);
+    const gobletClipBaked = bakedClipMap.get("/assets/clips/goblet_squat.clip.json")!;
+    const gobletPropTrack = bakedPropBindingsMap.get("/assets/clips/goblet_squat.clip.json")!.get("goblet_dumbbell")!;
+
+    // Replicate RigStage.setCameraPreset framing math for front & side views
+    const makePresetCam = (box: THREE.Box3, preset: "front" | "side", cw: number, ch: number) => {
+      const [az, el] = preset === "front" ? [0, 0.09] : [Math.PI * 0.5, 0.08];
+      const viewDir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).normalize();
+      const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), viewDir).normalize();
+      const camUp = new THREE.Vector3().crossVectors(viewDir, right).normalize();
+      const center = box.getCenter(new THREE.Vector3());
+      let halfW = 0, halfH = 0, halfD = 0;
+      const c = new THREE.Vector3();
+      for (let ix = 0; ix < 2; ix++) {
+        for (let iy = 0; iy < 2; iy++) {
+          for (let iz = 0; iz < 2; iz++) {
+            c.set(ix ? box.max.x : box.min.x, iy ? box.max.y : box.min.y, iz ? box.max.z : box.min.z).sub(center);
+            halfW = Math.max(halfW, Math.abs(c.dot(right)));
+            halfH = Math.max(halfH, Math.abs(c.dot(camUp)));
+            halfD = Math.max(halfD, Math.abs(c.dot(viewDir)));
+          }
+        }
+      }
+      const cam = new THREE.PerspectiveCamera(34, cw / ch, 0.08, 40);
+      const tanHalfV = Math.tan((34 * Math.PI) / 360);
+      const tanHalfH = tanHalfV * (cw / ch);
+      const hudMarginPx = Math.max(60, Math.min(78, ch * 0.145));
+      const usableH = Math.max(0.5, Math.min(0.76, (ch - hudMarginPx * 2) / ch));
+      const usableW = cw < 320 ? 0.88 : 0.84;
+      const dist = Math.max(halfH / (tanHalfV * usableH), halfW / (tanHalfH * usableW)) + halfD;
+      cam.position.copy(center).addScaledVector(viewDir, dist);
+      cam.lookAt(center);
+      cam.updateMatrixWorld(true);
+      cam.updateProjectionMatrix();
+      return cam;
+    };
+
+    const vTmp = new THREE.Vector3();
+    const projTmp = new THREE.Vector3();
+    const propBox = new THREE.Box3();
+    const ancPL = meta.anchors.flat_palm_l;
+    const ancPR = meta.anchors.flat_palm_r;
+
+    for (const ex of EXERCISES) {
+      const b = bundle.exercises[ex.id].bounds;
+      const box = new THREE.Box3(new THREE.Vector3(...b.min), new THREE.Vector3(...b.max));
+      const cams = [
+        { label: "front-desktop", cam: makePresetCam(box, "front", 1280, 720) },
+        { label: "side-desktop", cam: makePresetCam(box, "side", 1280, 720) },
+      ];
+      let worstNdcX = 0;
+      let worstNdcY = 0;
+      let clippedDetail = "";
+      const assertInFrame = (pt: THREE.Vector3, ctx: string) => {
+        if (!box.containsPoint(pt)) {
+          throw new Error(`bounds missed ${ctx}: (${pt.x.toFixed(4)}, ${pt.y.toFixed(4)}, ${pt.z.toFixed(4)})`);
+        }
+        for (const { label, cam } of cams) {
+          projTmp.copy(pt).project(cam);
+          const ax = Math.abs(projTmp.x);
+          const ay = Math.abs(projTmp.y);
+          if (ax > worstNdcX) worstNdcX = ax;
+          if (ay > worstNdcY) worstNdcY = ay;
+          if ((ax > 1.0 || ay > 1.0) && !clippedDetail) {
+            clippedDetail = `${ctx} clipped in ${label}: ndc=(${projTmp.x.toFixed(3)}, ${projTmp.y.toFixed(3)})`;
+          }
+        }
+      };
+
+      const isStatic =
+        ex.motion.kind === "static_pose" ||
+        (ex.motion.kind === "baked_clip" && Boolean(ex.motion.isStaticHold));
+      const keyPs = isStatic ? [0] : [0, 0.25, 0.5, 0.75, 1.0];
+      const modes = [
+        { label: "correct", isMistake: false, mIdx: 0 },
+        ...ex.motion.mistakes.map((mv, idx) => ({ label: mv.id, isMistake: true, mIdx: idx })),
+      ];
+
+      for (const mode of modes) {
+        for (const p of keyPs) {
+          evalExercisePose(ex, p, mode.isMistake, mode.mIdx);
+          // 1. Check HD rig vertices
+          for (const sm of skinnedMeshes) {
+            sm.skeleton.update();
+            const pos = sm.geometry.attributes.position;
+            for (let i = 0; i < pos.count; i += 32) {
+              vTmp.fromBufferAttribute(pos, i);
+              sm.applyBoneTransform(i, vTmp);
+              vTmp.applyMatrix4(sm.matrixWorld);
+              assertInFrame(vTmp, `hd ${ex.id}[${mode.label}]@${p}`);
+            }
+          }
+          // 2. Check Lite rig vertices
+          for (const [n, srcB] of bones) {
+            const lb = liteBones.get(n);
+            if (lb) {
+              lb.quaternion.copy(srcB.quaternion);
+              if (n === "root") lb.position.copy(srcB.position);
+            }
+          }
+          liteGltf.scene.updateMatrixWorld(true);
+          for (const sm of liteMeshes) {
+            sm.skeleton.update();
+            const pos = sm.geometry.attributes.position;
+            for (let i = 0; i < pos.count; i += 16) {
+              vTmp.fromBufferAttribute(pos, i);
+              sm.applyBoneTransform(i, vTmp);
+              vTmp.applyMatrix4(sm.matrixWorld);
+              assertInFrame(vTmp, `lite ${ex.id}[${mode.label}]@${p}`);
+            }
+          }
+          // 3. Check active prop corners
+          let activePropObj: THREE.Object3D | null = null;
+          if (ex.prop === "goblet_dumbbell") {
+            const t = p * gobletClipBaked.duration;
+            const pArr = gobletPropTrack.pos.evaluate(t);
+            prodGobletProp.position.set(pArr[0], pArr[1], pArr[2]);
+            if (mode.isMistake) {
+              const postL = new THREE.Vector3(...ancPL.offset!).applyMatrix4(bones.get(ancPL.joint!)!.matrixWorld);
+              const postR = new THREE.Vector3(...ancPR.offset!).applyMatrix4(bones.get(ancPR.joint!)!.matrixWorld);
+              const postMid = postL.add(postR).multiplyScalar(0.5);
+              evalExercisePose(ex, p, false, 0);
+              const preL = new THREE.Vector3(...ancPL.offset!).applyMatrix4(bones.get(ancPL.joint!)!.matrixWorld);
+              const preR = new THREE.Vector3(...ancPR.offset!).applyMatrix4(bones.get(ancPR.joint!)!.matrixWorld);
+              const preMid = preL.add(preR).multiplyScalar(0.5);
+              prodGobletProp.position.add(postMid.sub(preMid));
+            }
+            prodGobletProp.updateMatrixWorld(true);
+            activePropObj = prodGobletProp;
+          } else if (ex.prop === "pullup_bar") {
+            barGltf.scene.updateMatrixWorld(true);
+            activePropObj = barGltf.scene;
+          } else if (ex.prop === "wall" && wallPropObj) {
+            wallPropObj.updateMatrixWorld(true);
+            activePropObj = wallPropObj;
+          } else if (ex.prop === "doorway" && doorwayPropObj) {
+            doorwayPropObj.updateMatrixWorld(true);
+            activePropObj = doorwayPropObj;
+          }
+          if (activePropObj) {
+            propBox.setFromObject(activePropObj);
+            for (const x of [propBox.min.x, propBox.max.x]) {
+              for (const y of [propBox.min.y, propBox.max.y]) {
+                for (const z of [propBox.min.z, propBox.max.z]) {
+                  assertInFrame(vTmp.set(x, y, z), `prop ${ex.id}[${mode.label}]@${p}`);
+                }
+              }
+            }
+          }
+        }
+      }
+      expect(clippedDetail, `${ex.id} front/side clipping`).toBe("");
+      expect(worstNdcX, `${ex.id} max |ndcX|`).toBeLessThanOrEqual(1.0);
+      expect(worstNdcY, `${ex.id} max |ndcY|`).toBeLessThanOrEqual(1.0);
+    }
+  }, 120000);
+
+  it("M2-04A P1-3 & P1-4 & P2-1: enforces quality downgrade race guard, auto-HD rollback, zero-rAF idle (including paused mistake), decoupled 30fps anim during 60Hz orbit, and HD-playing raycast skip", async () => {
+    const squat = EXERCISES.find((e) => e.id === "bodyweight_squat")!;
+    const wallSit = EXERCISES.find((e) => e.id === "wall_sit")!;
+    const { EffortSteamSystem } = await import("../src/three/EffortSteamSystem");
+    const steamSys = new EffortSteamSystem(1);
+
+    const curvesRaw = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), "public/assets/clips/curves.json"), "utf8")
+    ) as PrebakedCurvesBundle;
+
+    // 0. P1-2: Real loadPrebakedCurves() + retryCurves() rejects empty exercises, missing exercise,
+    // missing muscle, wrong curve length, 404, bad JSON, wrong hash, invalid sample, and inverted bounds!
+    {
+      const cStage = Object.create(RigStage.prototype) as Record<string, unknown>;
+      const cStatuses: { status: string; msg?: string }[] = [];
+      cStage.disposed = false;
+      cStage.expectedSkeletonSha256 = expectedSkeletonSha256;
+      cStage.requiredStretchMuscleIds = meta.structures
+        .filter((s) => s.layer === "muscles" && s.group !== "chewing_muscles" && s.attachments && s.attachments.length >= 2)
+        .map((s) => s.id);
+      cStage.prebakedCurves = null;
+      cStage.currentExercise = squat;
+      cStage.cycleBounds = new THREE.Box3();
+      cStage.currentPreset = "hero45";
+      cStage.callbacks = {
+        onCurvesStatusChange: (status: string, msg?: string) => cStatuses.push({ status, msg }),
+      };
+      cStage.evaluateMuscleMetrics = () => {};
+      cStage.paintPalette = () => {};
+      cStage.emitMuscleMetrics = () => {};
+      cStage.emitCalloutPins = () => {};
+      cStage.setCameraPreset = () => {};
+      cStage.requestRender = () => {};
+      cStage.syncTelemetryAttr = () => {};
+
+      const missingEx = structuredClone(curvesRaw);
+      delete missingEx.exercises.chin_up;
+      const missingMuscle = structuredClone(curvesRaw);
+      delete missingMuscle.exercises.bodyweight_squat.stretch.vastus_lateralis_l;
+      const badLen = structuredClone(curvesRaw);
+      badLen.exercises.bodyweight_squat.stretch.vastus_lateralis_l = [1.0, 1.05, 1.1];
+      const badBounds = structuredClone(curvesRaw);
+      badBounds.exercises.bodyweight_squat.bounds.min[0] = 99;
+      const badSample = structuredClone(curvesRaw);
+      badSample.exercises.bodyweight_squat.stretch.vastus_lateralis_l = [0];
+
+      const badResponses: (() => Response)[] = [
+        () => ({ ok: false, status: 404, json: async () => ({}) } as Response),
+        () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError("bad json"); } } as unknown as Response),
+        () => ({ ok: true, status: 200, json: async () => ({ ...curvesRaw, skeletonSha256: "deadbeef" }) } as Response),
+        () => ({ ok: true, status: 200, json: async () => ({ ...curvesRaw, exercises: {} }) } as Response),
+        () => ({ ok: true, status: 200, json: async () => missingEx } as Response),
+        () => ({ ok: true, status: 200, json: async () => missingMuscle } as Response),
+        () => ({ ok: true, status: 200, json: async () => badLen } as Response),
+        () => ({ ok: true, status: 200, json: async () => badBounds } as Response),
+        () => ({ ok: true, status: 200, json: async () => badSample } as Response),
+      ];
+
+      const origFetch = globalThis.fetch;
+      try {
+        for (const makeRes of badResponses) {
+          cStatuses.length = 0;
+          globalThis.fetch = (async () => makeRes()) as typeof fetch;
+          const ok = await (cStage.retryCurves as () => Promise<boolean>)();
+          expect(ok).toBe(false);
+          expect(cStage.prebakedCurves).toBeNull();
+          expect(cStatuses.at(-1)?.status).toBe("error");
+        }
+        // Valid payload recovers cleanly!
+        cStatuses.length = 0;
+        globalThis.fetch = (async () => ({ ok: true, status: 200, json: async () => curvesRaw } as Response)) as typeof fetch;
+        const okGood = await (cStage.retryCurves as () => Promise<boolean>)();
+        expect(okGood).toBe(true);
+        expect(cStage.prebakedCurves).not.toBeNull();
+        expect(cStatuses.at(-1)?.status).toBe("loaded");
+      } finally {
+        globalThis.fetch = origFetch;
+      }
+    }
+
+    // 1. P1-3: REAL loadRigGlb scene-commit path (mocking ONLY gltfLoader.loadAsync!) covering:
+    //    (a) hd/muscles -> lite -> bones_only (in-place downgrade cancel, nonBoneMeshes hidden, stale lite arrives)
+    //    (b) lite/muscles -> bones_only -> HD fails -> rollback to lite/muscles -> retry succeeds -> hd/bones_only
+    //    (c) lite/muscles -> hd (T1) -> lite -> bones_only (T2) with BOTH resolution orders!
+    const stage = Object.create(RigStage.prototype) as Record<string, unknown>;
+    const anatomyCallbacks: string[] = [];
+    const qualityErrors: (string | null)[] = [];
+    const makeFakeGltf = (tag: string) => {
+      const grp = new THREE.Group();
+      grp.name = `rig_${tag}`;
+      return { scene: grp, animations: [] };
+    };
+    const pendingLoads: { url: string; res: (g: { scene: THREE.Group; animations: THREE.AnimationClip[] }) => void; rej: (e: Error) => void }[] = [];
+
+    stage.disposed = false;
+    stage.meta = meta;
+    stage.scene = new THREE.Scene();
+    const initialHdScene = new THREE.Group();
+    initialHdScene.name = "rig_initial_hd";
+    (stage.scene as THREE.Scene).add(initialHdScene);
+    stage.rigScene = initialHdScene;
+    stage.gltfLoader = {
+      loadAsync: (url: string) =>
+        new Promise((res, rej) => {
+          pendingLoads.push({ url, res, rej });
+        }),
+    };
+    stage.qualityMode = "hd";
+    stage.loadingQualityMode = null;
+    stage.qualityLoadToken = 0;
+    stage.anatomyMode = "muscles";
+    stage.currentExercise = squat;
+    stage.committedExercise = squat;
+    stage.isPendingBakedClip = false;
+    stage.steamSystem = steamSys;
+    stage.steamEnabled = false;
+    stage.isPlaying = false;
+    stage.isScrubbing = false;
+    stage.isMistake = false;
+    stage.reducedMotion = false;
+    stage.isTabHidden = false;
+    stage.isOrbitDragging = false;
+    stage.isControlsMoving = false;
+    stage.camTargetPos = null;
+    stage.camTargetLook = null;
+    stage.needsRender = false;
+    stage.rafId = 0;
+    stage.scheduledRafCount = 0;
+    stage.renderedFrameCount = 0;
+    stage.lastRenderTimestampMs = 0;
+    stage.lastAnimStepMs = 0;
+    stage.nextAnimStepMs = 0;
+    stage.lastRafTimestampMs = 0;
+    stage.lastPalettePaintMs = 0;
+    stage.lastMetricsEmitMs = 0;
+    stage.lastPinsEmitMs = 0;
+    stage.lastPickMs = 0;
+    stage.lastEmittedProgress = 0;
+    stage.skipAdvanceOnce = false;
+    stage.pendingSeekProgress = null;
+    stage.progress = 0;
+    stage.playbackSpeed = 1;
+    stage.frameIntervalsMs = new Float32Array(180);
+    stage.frameIntervalCount = 0;
+    stage.frameIntervalCursor = 0;
+    stage.steamSortedScratch = new Float32Array(180);
+    stage.prevCamPos = new THREE.Vector3();
+    stage.prevCamTarget = new THREE.Vector3();
+    stage.camera = new THREE.PerspectiveCamera(34, 1.5, 0.1, 40);
+    stage.controls = { target: new THREE.Vector3(), update: () => {} };
+    stage.renderer = {
+      render: () => {},
+      info: { render: { calls: 6 } },
+      domElement: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }) },
+    };
+    stage.clock = new THREE.Clock();
+    const fakeBoneMesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshStandardMaterial());
+    const fakeNonBoneMesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshStandardMaterial());
+    stage.veilMeshes = [];
+    stage.boneOnlyMeshes = [fakeBoneMesh];
+    stage.nonBoneMeshes = [fakeNonBoneMesh];
+    stage.solidMeshes = [skinnedMeshes[0]];
+    stage.bones = new Map();
+    stage.restQuats = new Map();
+    stage.jointPoseCache = new Map();
+    stage.clipMap = new Map();
+    stage.structureByCell = new Map();
+    stage.callbacks = {
+      onAnatomyModeChange: (m: string) => anatomyCallbacks.push(m),
+      onQualityError: (msg: string | null) => qualityErrors.push(msg),
+    };
+    stage.rebindActiveMotionToCurrentBones = () => {};
+    stage.applyCurrentFramePose = () => {};
+    stage.evaluateMuscleMetrics = () => {};
+    stage.paintPalette = () => {};
+    stage.emitMuscleMetrics = () => {};
+    stage.emitCalloutPins = () => {};
+    stage.syncTelemetryAttr = () => {};
+
+    // (a) hd/muscles -> lite (pending) -> bones_only (cancels downgrade in-place without redundant HD fetch!)
+    const fakeVeilMesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshStandardMaterial());
+    stage.veilMeshes = [fakeVeilMesh];
+
+    // (a0) P1-3: Downgrade from hd/bones_only AND hd/xray -> lite MUST IMMEDIATELY show muscles & hide veil
+    // while `lite` is pending, on success, on failure, AND on cancel!
+    for (const startMode of ["bones_only", "xray"] as const) {
+      stage.qualityMode = "hd";
+      stage.loadingQualityMode = null;
+      stage.anatomyMode = startMode;
+      fakeNonBoneMesh.visible = startMode !== "bones_only";
+      fakeVeilMesh.visible = startMode === "xray";
+      fakeBoneMesh.visible = true;
+      const pDown = (stage.setQualityMode as (m: "lite" | "hd") => Promise<void>)("lite");
+      expect(stage.loadingQualityMode).toBe("lite");
+      expect(stage.anatomyMode).toBe("muscles");
+      // IMMEDIATELY while pending: muscles visible, veil hidden!
+      expect(fakeNonBoneMesh.visible).toBe(true);
+      expect(fakeVeilMesh.visible).toBe(false);
+      // Fail the lite request -> stays on hd with muscles visible & veil hidden!
+      pendingLoads.shift()!.rej(new Error("lite 503"));
+      await pDown;
+      expect(stage.qualityMode).toBe("hd");
+      expect(stage.anatomyMode).toBe("muscles");
+      expect(fakeNonBoneMesh.visible).toBe(true);
+      expect(fakeVeilMesh.visible).toBe(false);
+    }
+
+    stage.qualityMode = "hd";
+    stage.loadingQualityMode = null;
+    stage.anatomyMode = "muscles";
+    fakeNonBoneMesh.visible = true;
+    fakeVeilMesh.visible = false;
+    const pLite = (stage.setQualityMode as (m: "lite" | "hd") => Promise<void>)("lite");
+    expect(stage.loadingQualityMode).toBe("lite");
+    expect(pendingLoads.length).toBe(1);
+    (stage.setAnatomyMode as (m: "muscles" | "xray" | "bones_only") => void)("bones_only");
+    expect(stage.qualityMode).toBe("hd");
+    expect(stage.loadingQualityMode).toBeNull();
+    expect(stage.anatomyMode).toBe("bones_only");
+    expect(fakeNonBoneMesh.visible).toBe(false);
+    expect(fakeVeilMesh.visible).toBe(false);
+    expect(fakeBoneMesh.visible).toBe(true);
+    // Stale `lite` resolves later -> MUST NOT dispose or replace `rig_initial_hd` or re-show nonBoneMeshes!
+    pendingLoads.shift()!.res(makeFakeGltf("stale_lite"));
+    await pLite;
+    expect((stage.rigScene as THREE.Group).name).toBe("rig_initial_hd");
+    expect(stage.qualityMode).toBe("hd");
+    expect(stage.anatomyMode).toBe("bones_only");
+    expect(fakeNonBoneMesh.visible).toBe(false);
+    expect(fakeVeilMesh.visible).toBe(false);
+
+    // (b) lite/muscles -> bones_only -> HD fails -> rolls back to lite/muscles & nonBoneMeshes visible -> retry succeeds!
+    stage.qualityMode = "lite";
+    stage.loadingQualityMode = null;
+    stage.anatomyMode = "muscles";
+    fakeNonBoneMesh.visible = true;
+    anatomyCallbacks.length = 0;
+    qualityErrors.length = 0;
+    (stage.setAnatomyMode as (m: "muscles" | "xray" | "bones_only") => void)("bones_only");
+    expect(pendingLoads.length).toBe(1);
+    pendingLoads.shift()!.rej(new Error("HD GLB 503"));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(stage.qualityMode).toBe("lite");
+    expect(stage.anatomyMode).toBe("muscles");
+    expect(fakeNonBoneMesh.visible).toBe(true);
+    expect(anatomyCallbacks).toContain("muscles");
+    expect(qualityErrors.some((e) => e?.includes("HD GLB 503"))).toBe(true);
+    // Retry bones_only -> succeeds!
+    (stage.setAnatomyMode as (m: "muscles" | "xray" | "bones_only") => void)("bones_only");
+    pendingLoads.shift()!.res(makeFakeGltf("hd_retry_ok"));
+    await new Promise((r) => setTimeout(r, 10));
+    expect((stage.rigScene as THREE.Group).name).toBe("rig_hd_retry_ok");
+    expect(stage.qualityMode).toBe("hd");
+    expect(stage.anatomyMode).toBe("bones_only");
+
+    // (c) Resolution order test: lite/muscles -> hd(T1) -> lite(cancel) -> bones_only(T2):
+    //     T1 arriving BEFORE T2 AND T1 arriving AFTER T2 both leave T2 committed!
+    for (const staleFirst of [true, false]) {
+      stage.qualityMode = "lite";
+      stage.loadingQualityMode = null;
+      stage.anatomyMode = "muscles";
+      const p1 = (stage.setQualityMode as (m: "lite" | "hd") => Promise<void>)("hd");
+      const req1 = pendingLoads.shift()!;
+      await (stage.setQualityMode as (m: "lite" | "hd") => Promise<void>)("lite");
+      (stage.setAnatomyMode as (m: "muscles" | "xray" | "bones_only") => void)("bones_only");
+      const req2 = pendingLoads.shift()!;
+      if (staleFirst) {
+        req1.res(makeFakeGltf("stale_hd_T1"));
+        await p1;
+        expect((stage.rigScene as THREE.Group).name).not.toBe("rig_stale_hd_T1");
+        req2.res(makeFakeGltf("fresh_hd_T2"));
+        await new Promise((r) => setTimeout(r, 10));
+      } else {
+        req2.res(makeFakeGltf("fresh_hd_T2"));
+        await new Promise((r) => setTimeout(r, 10));
+        req1.res(makeFakeGltf("stale_hd_T1"));
+        await p1;
+      }
+      expect((stage.rigScene as THREE.Group).name).toBe("rig_fresh_hd_T2");
+      expect(stage.qualityMode).toBe("hd");
+      expect(stage.anatomyMode).toBe("bones_only");
+    }
+
+    // 2. P1-4: True 0-rAF zero-idle (paused normal, paused mistake, static pose, hidden tab) +
+    //    exact ~30 steps/s & <= 30 steps/s across 60 / 120 / 125 / 144 Hz for BOTH steady playback & continuous orbit!
+    const origRaf = globalThis.requestAnimationFrame;
+    const origCancelRaf = globalThis.cancelAnimationFrame;
+    let rafQueue: FrameRequestCallback[] = [];
+    let rafCounter = 1;
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+      rafQueue.push(cb);
+      return rafCounter++;
+    }) as typeof requestAnimationFrame;
+    globalThis.cancelAnimationFrame = (() => {
+      rafQueue = [];
+    }) as typeof cancelAnimationFrame;
+
+    try {
+      // Paused Mistake mode: renders once for the state change, then schedules ZERO follow-up rAFs!
+      stage.isPlaying = false;
+      stage.isMistake = true;
+      stage.currentExercise = squat;
+      stage.committedExercise = squat;
+      stage.isPendingBakedClip = false;
+      stage.needsRender = true;
+      stage.rafId = 0;
+      stage.renderedFrameCount = 0;
+      stage.scheduledRafCount = 0;
+      rafQueue = [];
+      (stage.runAnimationFrame as () => void)();
+      expect(stage.renderedFrameCount).toBe(1);
+      expect(rafQueue.length).toBe(0);
+      expect(stage.scheduledRafCount).toBe(0);
+
+      // Static pose (wall_sit) while isPlaying=true: renders once, then schedules ZERO follow-up rAFs!
+      stage.isPlaying = true;
+      stage.isMistake = false;
+      stage.currentExercise = wallSit;
+      stage.committedExercise = wallSit;
+      stage.needsRender = true;
+      stage.renderedFrameCount = 0;
+      stage.scheduledRafCount = 0;
+      rafQueue = [];
+      (stage.runAnimationFrame as () => void)();
+      expect(stage.renderedFrameCount).toBe(1);
+      expect(rafQueue.length).toBe(0);
+
+      // Hidden tab: 0 rAF / 0 render even while dynamic playing!
+      stage.isPlaying = true;
+      stage.isTabHidden = true;
+      stage.currentExercise = squat;
+      stage.committedExercise = squat;
+      stage.needsRender = true;
+      stage.renderedFrameCount = 0;
+      stage.scheduledRafCount = 0;
+      rafQueue = [];
+      (stage.runAnimationFrame as () => void)();
+      expect(stage.renderedFrameCount).toBe(0);
+      expect(rafQueue.length).toBe(0);
+      stage.isTabHidden = false;
+
+      // Phase-locked 30fps playback across 60, 120, 125, and 144 Hz for BOTH steady playback AND continuous orbit!
+      for (const hz of [60, 120, 125, 144]) {
+        for (const orbit of [false, true]) {
+          let animSteps = 0;
+          stage.currentExercise = squat;
+          stage.committedExercise = squat;
+          stage.isPlaying = true;
+          stage.isControlsMoving = orbit;
+          stage.isOrbitDragging = orbit;
+          stage.needsRender = false;
+          stage.lastRenderTimestampMs = 1000;
+          stage.lastAnimStepMs = 1000;
+          stage.nextAnimStepMs = 0;
+          stage.skipAdvanceOnce = false;
+    stage.pendingSeekProgress = null;
+          stage.advancePlaybackStep = () => {
+            animSteps++;
+          };
+          const origNow = performance.now;
+          let fakeNow = 1000;
+          performance.now = () => fakeNow;
+          try {
+            for (let tick = 0; tick < hz; tick++) {
+              fakeNow += 1000 / hz;
+              (stage.runAnimationFrame as () => void)();
+            }
+          } finally {
+            performance.now = origNow;
+          }
+          expect(animSteps, `anim steps/sec at ${hz}Hz orbit=${orbit}`).toBeLessThanOrEqual(30);
+          expect(animSteps, `anim steps/sec at ${hz}Hz orbit=${orbit}`).toBeGreaterThanOrEqual(28);
+        }
+      }
+
+      // HD active playback skips full-mesh CPU raycasting on pointermove!
+      let raycastCalled = false;
+      stage.qualityMode = "hd";
+      stage.isPlaying = true;
+      stage.isOrbitDragging = false;
+      stage.currentExercise = squat;
+      stage.committedExercise = squat;
+      stage.raycaster = {
+        setFromCamera: () => {},
+        intersectObjects: () => {
+          raycastCalled = true;
+          return [];
+        },
+      };
+      stage.pointer = new THREE.Vector2();
+      (stage.handlePointerMove as (e: PointerEvent) => void)({ clientX: 200, clientY: 200 } as PointerEvent);
+      expect(raycastCalled).toBe(false);
+
+      // 3. P2-1: Delayed baked_clip -> baked_clip (goblet_squat @ p=0.5 -> uncached glute_bridge)
+      //    keeps previous complete pose (root Y ~ -140 mm) & gobletDumbbell visible across play/pause/scrub/quality switch,
+      //    ignores stale clip responses, and renders new clip strictly from progress=0 on its first drawn frame!
+      const gobletEx = EXERCISES.find((e) => e.id === "dumbbell_goblet_squat")!;
+      const bridgeEx = EXERCISES.find((e) => e.id === "glute_bridge")!;
+      const gobletJson = JSON.parse(
+        fs.readFileSync(path.resolve(process.cwd(), "public/assets/clips/goblet_squat.clip.json"), "utf8")
+      );
+      const bridgeJson = JSON.parse(
+        fs.readFileSync(path.resolve(process.cwd(), "public/assets/clips/glute_bridge.clip.json"), "utf8")
+      );
+      const bStage = Object.create(RigStage.prototype) as Record<string, unknown>;
+      bStage.disposed = false;
+      bStage.meta = meta;
+      bStage.expectedSkeletonSha256 = expectedSkeletonSha256;
+      bStage.scene = new THREE.Scene();
+      bStage.rigScene = rig;
+      bStage.bones = bones;
+      bStage.restQuats = restQuats;
+      bStage.restRootPos = restRootPos.clone();
+      bStage.jointMetaMap = jointMap;
+      bStage.easeJoints = meta.joints.filter((j) => j.ease);
+      bStage.clipMap = new Map();
+      bStage.clipMetaMap = new Map();
+      bStage.bakedClipCache = new Map();
+      bStage.activeClip = null;
+      bStage.activeBakedClip = null;
+      bStage.activeBindings = [];
+      bStage.activeBakedPropBindings = new Map();
+      bStage.bakedClipLoadToken = 0;
+      bStage.declaredRoleById = new Map();
+      bStage.activeEffortCurves = new Map();
+      bStage.activeUseRoles = new Map();
+      bStage.focusedMuscleIds = new Set();
+      bStage.gobletDumbbell = RigStage.createGobletDumbbellGroup();
+      bStage.pullupBarObj = null;
+      bStage.wallProp = null;
+      bStage.doorwayProp = null;
+      bStage.forceArrows = [];
+      bStage.riskMarkers = [];
+      bStage.steamSystem = steamSys;
+      bStage.steamEnabled = false;
+      bStage.reducedMotion = false;
+      bStage.isPlaying = true;
+      bStage.isScrubbing = false;
+      bStage.isMistake = false;
+      bStage.activeMistakeIndex = 0;
+      bStage.isPendingBakedClip = false;
+      bStage.currentExercise = null;
+      bStage.committedExercise = null;
+      bStage.cycleBounds = new THREE.Box3();
+      bStage.prebakedCurves = curvesRaw;
+      bStage.currentPreset = "hero45";
+      bStage.progress = 0;
+      bStage.playbackSpeed = 1;
+      bStage.skipAdvanceOnce = false;
+      bStage.pendingSeekProgress = null;
+      bStage.lastReportedPhase = -1;
+      bStage.lastEmittedProgress = -1;
+      bStage.frameIntervalsMs = new Float32Array(180);
+      bStage.frameIntervalCount = 0;
+      bStage.frameIntervalCursor = 0;
+      bStage.lastRafTimestampMs = 0;
+      bStage.lastRenderTimestampMs = 0;
+      bStage.lastAnimStepMs = 0;
+      bStage.nextAnimStepMs = 0;
+      bStage.needsRender = false;
+      bStage.isTabHidden = false;
+      bStage.isOrbitDragging = false;
+      bStage.isControlsMoving = false;
+      bStage.camTargetPos = null;
+      bStage.camTargetLook = null;
+      bStage.rafId = 0;
+      bStage.scheduledRafCount = 0;
+      bStage.renderedFrameCount = 0;
+      bStage.qualityMode = "hd";
+      bStage.loadingQualityMode = null;
+      bStage.qualityLoadToken = 0;
+      bStage.anatomyMode = "muscles";
+      bStage.gltfLoader = { loadAsync: async () => ({ scene: rig, animations: [] }) };
+      bStage.loadRigGlb = async () => true;
+      bStage.tmpV1 = new THREE.Vector3();
+      bStage.tmpV2 = new THREE.Vector3();
+      bStage.tmpV3 = new THREE.Vector3();
+      bStage.tmpV4 = new THREE.Vector3();
+      bStage.tmpQ1 = new THREE.Quaternion();
+      bStage.tmpQ2 = new THREE.Quaternion();
+      bStage.tmpAxis = new THREE.Vector3();
+      bStage.prevCamPos = new THREE.Vector3();
+      bStage.prevCamTarget = new THREE.Vector3();
+      bStage.camera = new THREE.PerspectiveCamera(34, 1.5, 0.1, 40);
+      bStage.controls = { target: new THREE.Vector3(), update: () => {} };
+      const renderedProgressLog: number[] = [];
+      bStage.renderer = {
+        render: () => {
+          renderedProgressLog.push(bStage.progress as number);
+        },
+        info: { render: { calls: 6 } },
+      };
+      bStage.clock = new THREE.Clock();
+      bStage.callbacks = {};
+      bStage.evaluateMuscleMetrics = () => {};
+      bStage.paintPalette = () => {};
+      bStage.emitMuscleMetrics = () => {};
+      bStage.emitCalloutPins = () => {};
+      bStage.setCameraPreset = () => {};
+      bStage.requestRender = () => { bStage.needsRender = true; };
+      bStage.syncTelemetryAttr = () => {};
+
+      // Commit goblet_squat via cache and seek to deep bottom p=0.5 (root Y ~ -140 mm)
+      (bStage.bakedClipCache as Map<string, unknown>).set(
+        "/assets/clips/goblet_squat.clip.json",
+        RigStage.validateBakedClipData(gobletJson, expectedSkeletonSha256, "goblet_dumbbell", new Set(bones.keys()))
+      );
+      (bStage.setExercise as (e: typeof gobletEx, r: boolean) => void)(gobletEx, false);
+      (bStage.seekProgress as (p: number) => void)(0.5);
+      const bottomRootDeltaY = bones.get("root")!.position.y - restRootPos.y;
+      expect(bottomRootDeltaY).toBeLessThan(-0.1);
+      expect((bStage.gobletDumbbell as THREE.Group).visible).toBe(true);
+
+      // Switch to uncached glute_bridge with delayed fetch
+      let resolveBridge!: (r: Response) => void;
+      const origFetch = globalThis.fetch;
+      globalThis.fetch = (() => new Promise<Response>((res) => { resolveBridge = res; })) as typeof fetch;
+      try {
+        (bStage.setExercise as (e: typeof bridgeEx, r: boolean) => void)(bridgeEx, false);
+        expect(bStage.isPendingBakedClip).toBe(true);
+        // P2-1: Play tick, pause, scrub to DIFFERENT progress (0.9), seekToPhase(0), and quality switch while
+        // pending MUST keep goblet p=0.5 pose (root Y ~ -140 mm) & gobletDumbbell intact!
+        (bStage.advancePlaybackStep as (dt: number) => void)(0.033);
+        (bStage.setPlaying as (p: boolean) => void)(false);
+        (bStage.seekProgress as (p: number) => void)(0.9);
+        (bStage.seekToPhase as (idx: number) => void)(0);
+        await (bStage.setQualityMode as (m: "lite" | "hd") => Promise<void>)("lite");
+        const afterQualityRootDeltaY = bones.get("root")!.position.y - restRootPos.y;
+        expect(Math.abs(afterQualityRootDeltaY - bottomRootDeltaY)).toBeLessThan(0.002);
+        expect((bStage.gobletDumbbell as THREE.Group).visible).toBe(true);
+
+        // Stale response test: switch back to goblet_squat, resolve old glute_bridge -> MUST NOT overwrite goblet!
+        (bStage.setExercise as (e: typeof gobletEx, r: boolean) => void)(gobletEx, false);
+        resolveBridge({ ok: true, status: 200, json: async () => bridgeJson } as Response);
+        await new Promise((r) => setTimeout(r, 10));
+        expect((bStage.committedExercise as typeof gobletEx).id).toBe("dumbbell_goblet_squat");
+        expect((bStage.gobletDumbbell as THREE.Group).visible).toBe(true);
+
+        // Fresh switch to glute_bridge -> resolves -> insert seekProgress(0.75) BEFORE first render!
+        // First actual renderer.render() MUST strictly draw progress=0!
+        renderedProgressLog.length = 0;
+        (bStage.setExercise as (e: typeof bridgeEx, r: boolean) => void)(bridgeEx, false);
+        resolveBridge({ ok: true, status: 200, json: async () => bridgeJson } as Response);
+        await new Promise((r) => setTimeout(r, 10));
+        expect((bStage.committedExercise as typeof bridgeEx).id).toBe("glute_bridge");
+        expect((bStage.gobletDumbbell as THREE.Group).visible).toBe(false);
+        expect(bStage.progress).toBe(0);
+        expect(bStage.skipAdvanceOnce).toBe(true);
+        (bStage.seekProgress as (p: number) => void)(0.75);
+        bStage.isPlaying = true;
+        bStage.needsRender = true;
+        (bStage.runAnimationFrame as () => void)();
+        expect(renderedProgressLog[0]).toBe(0);
+        expect(bStage.skipAdvanceOnce).toBe(false);
+        expect(bStage.progress).toBe(0.75);
+      } finally {
+        globalThis.fetch = origFetch;
+      }
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+      globalThis.cancelAnimationFrame = origCancelRaf;
+    }
 
     steamSys.dispose();
   });

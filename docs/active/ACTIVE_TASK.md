@@ -12,6 +12,6 @@ allowedPaths: []
 round: 0
 status: IDLE
 threadId: ""
-lastPassedCommit: "11dd500"
-notes: "M2-03 已通过第一级 49 张同快照（index-CWbBYuvN.js）双端正侧面全周期、浏览器 5 秒延迟/损坏注入恢复与双端 180 帧热气对照自审，及 Codex (GPT) 独立只读 high Round 5 终审 PASS（21/21 全测通过），已关闭 docs/DEFECTS.md 类别 1 缺陷并将任务包归档至 docs/handoff/archive/M2-03/，写锁复位 IDLE。"
+lastPassedCommit: "a9e5dbf"
+notes: "M2-04A 已通过第一级 20 张同快照（index-pYy1s9ST.js）正侧 5 帧全周期、窄屏 390×844 重置视角零遮挡、原生 Chrome 前后台/热气退场遥测与真实 HTTP 404→200 重试恢复自审，及 Codex (GPT) 独立只读 high Round 5 终审 PASS（27/27 全测通过，P0=0/P1=0/P2=0），已关闭 docs/DEFECTS.md 类别 1 改进 3 与类别 5 改进 1 并将任务包归档至 docs/handoff/archive/M2-04A/，写锁复位 IDLE。"
 ```

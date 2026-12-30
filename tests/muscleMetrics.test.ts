@@ -11,10 +11,12 @@ import {
   resolveClipUseRoles,
   ROLE_PALETTE_RGB,
   sampleEffortCurve,
+  sampleStretchCurve,
   type JointWorldPose,
 } from "../src/three/muscleMetrics";
 import { EXERCISES, filterExercises } from "../src/data/exercises";
 import { EffortSteamSystem } from "../src/three/EffortSteamSystem";
+import { RigStage } from "../src/three/RigStage";
 
 describe("muscleMetrics", () => {
   it("linearly interpolates upstream effort curves across [0, 1]", () => {
@@ -267,5 +269,147 @@ describe("M2-03 catalog integrity, baked clips & EffortSteamSystem", () => {
     expect(sys.points.visible).toBe(false);
     expect(sys.getActiveParticleCount()).toBe(0);
     sys.dispose();
+  });
+
+  it("M2-04A: sampleStretchCurve linearly interpolates dynamic & constant-compressed stretch curves and returns null on empty/invalid", () => {
+    expect(sampleStretchCurve([], 0.5)).toBeNull();
+    expect(sampleStretchCurve([Number.NaN], 0.5)).toBeNull();
+    expect(sampleStretchCurve([0], 0.5)).toBeNull();
+    expect(sampleStretchCurve([1.084], 0.5)).toBeCloseTo(1.084, 5);
+    expect(sampleStretchCurve([1.0, 1.2, 1.0], 0)).toBeCloseTo(1.0, 5);
+    expect(sampleStretchCurve([1.0, 1.2, 1.0], 0.25)).toBeCloseTo(1.1, 5);
+    expect(sampleStretchCurve([1.0, 1.2, 1.0], 0.5)).toBeCloseTo(1.2, 5);
+    expect(sampleStretchCurve([1.0, 1.2, 1.0], 1.0)).toBeCloseTo(1.0, 5);
+  });
+
+  it("M2-04A P1-2: RigStage.validatePrebakedCurvesBundle rejects bad version, hash mismatch, missing exercise, empty curve, non-finite sample, and inverted bounds", () => {
+    const valid = {
+      version: 1,
+      skeletonSha256: "abc123",
+      exercises: {
+        bodyweight_squat: {
+          stretchSamples: 2,
+          stretch: { vastus_lateralis_l: [1.0, 1.12] },
+          bounds: { min: [-0.5, 0, -0.5], max: [0.5, 1.8, 0.5] },
+        },
+      },
+    };
+    expect(() =>
+      RigStage.validatePrebakedCurvesBundle(valid, "abc123", ["bodyweight_squat"])
+    ).not.toThrow();
+
+    // Bad payload / bad version / hash mismatch
+    expect(() => RigStage.validatePrebakedCurvesBundle(null, "abc123")).toThrow();
+    expect(() =>
+      RigStage.validatePrebakedCurvesBundle({ ...valid, version: 2 }, "abc123")
+    ).toThrow();
+    expect(() => RigStage.validatePrebakedCurvesBundle(valid, "wrong_sha")).toThrow();
+
+    // Missing required exercise
+    expect(() =>
+      RigStage.validatePrebakedCurvesBundle(valid, "abc123", ["bodyweight_squat", "chin_up"])
+    ).toThrow();
+
+    // Empty stretch curve
+    expect(() =>
+      RigStage.validatePrebakedCurvesBundle(
+        {
+          ...valid,
+          exercises: {
+            bodyweight_squat: {
+              ...valid.exercises.bodyweight_squat,
+              stretch: { vastus_lateralis_l: [] },
+            },
+          },
+        },
+        "abc123"
+      )
+    ).toThrow();
+
+    // Non-finite or non-positive curve value
+    expect(() =>
+      RigStage.validatePrebakedCurvesBundle(
+        {
+          ...valid,
+          exercises: {
+            bodyweight_squat: {
+              ...valid.exercises.bodyweight_squat,
+              stretch: { vastus_lateralis_l: [1.0, -0.2] },
+            },
+          },
+        },
+        "abc123"
+      )
+    ).toThrow();
+
+    // Inverted / invalid bounds
+    expect(() =>
+      RigStage.validatePrebakedCurvesBundle(
+        {
+          ...valid,
+          exercises: {
+            bodyweight_squat: {
+              ...valid.exercises.bodyweight_squat,
+              bounds: { min: [0.5, 0, -0.5], max: [-0.5, 1.8, 0.5] },
+            },
+          },
+        },
+        "abc123"
+      )
+    ).toThrow();
+  });
+
+  it("M2-04A: RigStage.computeCellVisibility enforces zero fleshy residue in bones_only & zero bone duplication in xray", () => {
+    // bones_only: ONLY bones have solidAlpha=255; muscles/connective/shell are strictly 0 and veil is 0
+    expect(RigStage.computeCellVisibility("bones_only", "bones", null, false, false, false)).toEqual({
+      solidAlpha: 255,
+      veilAlpha: 0,
+    });
+    expect(RigStage.computeCellVisibility("bones_only", "muscles", "drive", true, false, false)).toEqual({
+      solidAlpha: 0,
+      veilAlpha: 0,
+    });
+    expect(RigStage.computeCellVisibility("bones_only", "muscles", "minor", true, true, true)).toEqual({
+      solidAlpha: 0,
+      veilAlpha: 0,
+    });
+    expect(RigStage.computeCellVisibility("bones_only", "connective", "assist", true, false, false)).toEqual({
+      solidAlpha: 0,
+      veilAlpha: 0,
+    });
+    expect(RigStage.computeCellVisibility("bones_only", "shell", null, false, false, false)).toEqual({
+      solidAlpha: 0,
+      veilAlpha: 0,
+    });
+
+    // xray: bones are solid & NEVER in veil; drive/assist/hold muscles are solid & NOT in veil;
+    // low-weight `minor` muscles (like abdominal holds in squat) go to cool-grey veil instead of opaque fleshy brown!
+    expect(RigStage.computeCellVisibility("xray", "bones", null, false, false, false)).toEqual({
+      solidAlpha: 255,
+      veilAlpha: 0,
+    });
+    expect(RigStage.computeCellVisibility("xray", "muscles", "drive", true, false, false)).toEqual({
+      solidAlpha: 255,
+      veilAlpha: 0,
+    });
+    expect(RigStage.computeCellVisibility("xray", "muscles", "minor", true, false, false)).toEqual({
+      solidAlpha: 0,
+      veilAlpha: 255,
+    });
+    expect(RigStage.computeCellVisibility("xray", "muscles", null, false, false, false)).toEqual({
+      solidAlpha: 0,
+      veilAlpha: 255,
+    });
+    // Explicitly focused minor muscle still highlights solid
+    expect(RigStage.computeCellVisibility("xray", "muscles", "minor", true, false, true)).toEqual({
+      solidAlpha: 255,
+      veilAlpha: 0,
+    });
+
+    // muscles (default): all layers solid, veil alpha 0
+    expect(RigStage.computeCellVisibility("muscles", "muscles", null, false, false, false)).toEqual({
+      solidAlpha: 255,
+      veilAlpha: 0,
+    });
   });
 });

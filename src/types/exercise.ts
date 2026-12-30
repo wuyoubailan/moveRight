@@ -18,6 +18,27 @@ export type MuscleRole = "drive" | "assist" | "hold" | "minor" | "stretch";
 
 export type HeatViewMode = "effort" | "stretch";
 
+export type AnatomyDisplayMode = "muscles" | "xray" | "bones_only";
+
+export type RigQualityMode = "lite" | "hd";
+
+export interface PrebakedExerciseCurves {
+  stretchSamples: number;
+  stretch: Record<string, number[]>;
+  /** Sparse per-mistake stretch curve overrides (only muscles differing from base by > 0.0018) */
+  mistakes?: Record<string, Record<string, number[]>>;
+  bounds: {
+    min: [number, number, number];
+    max: [number, number, number];
+  };
+}
+
+export interface PrebakedCurvesBundle {
+  version: number;
+  skeletonSha256: string;
+  exercises: Record<string, PrebakedExerciseCurves>;
+}
+
 export type ExerciseCategory = "dynamic" | "static_hold" | "stretch";
 
 export type CameraPresetId = "front" | "hero45" | "side" | "back";

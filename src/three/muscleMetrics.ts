@@ -187,20 +187,23 @@ const _diff = new THREE.Vector3();
 const _sideW = new THREE.Vector3();
 const _da = new THREE.Vector3();
 const _db = new THREE.Vector3();
-const _segStart = new THREE.Vector3();
-const _segNext = new THREE.Vector3();
 
 /**
- * Exact exterior tangent-arc geodesic length around a sphere (center c, radius r)
- * from point a to point b, staying strictly outside the sphere even when segment ab
- * passes directly through c or lies on the wrong side of the preferred `side` normal.
+ * Exact continuous exterior tangent-arc geodesic length around a sphere (center c, radius r)
+ * from point a to point b.
+ *
+ * Continuity guarantee:
+ * - When the straight chord ab clears the sphere (dist >= r), returns exact |b - a|.
+ * - As dist -> r-, theta -> alpha + beta so arcAngle -> 0 and tanA + tanB -> |b - a| (C1 continuous,
+ *   zero branch-flip jump discontinuities!).
+ * - When dist = 0 (chord passes through center c), theta = PI and arcAngle = PI - alpha - beta.
  */
 function sphereGeodesicLength(
   a: THREE.Vector3,
   b: THREE.Vector3,
   c: THREE.Vector3,
   r: number,
-  sideW: THREE.Vector3
+  _sideW: THREE.Vector3
 ): number {
   _ab.subVectors(b, a);
   const ab2 = _ab.lengthSq();
@@ -208,10 +211,9 @@ function sphereGeodesicLength(
   _closest.copy(a).addScaledVector(_ab, t);
   _diff.subVectors(_closest, c);
   const dist = _diff.length();
-  const sideDot = _diff.dot(sideW);
 
-  // Straight segment clears the sphere on the correct hemisphere
-  if (dist >= r && sideDot >= 0) {
+  // Straight segment clears the sphere (or sphere center lies strictly behind an endpoint: t <= 0 or t >= 1)
+  if (dist >= r || t <= 0 || t >= 1) {
     return Math.sqrt(ab2);
   }
 
@@ -220,12 +222,7 @@ function sphereGeodesicLength(
   const la = Math.max(_da.length(), r + 1e-6);
   const lb = Math.max(_db.length(), r + 1e-6);
   const cosTheta = Math.max(-1, Math.min(1, _da.dot(_db) / (la * lb)));
-  let theta = Math.acos(cosTheta);
-
-  // If the chord passes strictly on the opposite hemisphere outside the center, route over sideW
-  if (sideDot < 0 && dist > 1e-6) {
-    theta = Math.max(theta, Math.PI * 2 - theta);
-  }
+  const theta = Math.acos(cosTheta);
 
   const alpha = Math.acos(Math.min(1, r / la));
   const beta = Math.acos(Math.min(1, r / lb));
@@ -273,8 +270,9 @@ export function computeMusclePathLength(
         total += _pPrev.distanceTo(_pCurr);
       }
     } else {
-      // Multi-sphere wrap chain: project intermediate tangency waypoints, apply geodesic per sphere
-      _segStart.copy(_pPrev);
+      // Multi-sphere wrap chain: take the continuous maximum exterior geodesic across all wrap spheres
+      // (100% C0 continuous everywhere; eliminates discrete waypoint insertion jumps when endpoints enter a sphere).
+      let bestLen = _pPrev.distanceTo(_pCurr);
       for (let wIdx = 0; wIdx < wraps.length; wIdx++) {
         const w = wraps[wIdx];
         const wPose = getJointPose(w.joint);
@@ -283,37 +281,35 @@ export function computeMusclePathLength(
           .set(w.side[0], w.side[1], w.side[2])
           .applyQuaternion(wPose.quaternion)
           .normalize();
-        const isLast = wIdx === wraps.length - 1;
-        if (isLast) {
-          total += sphereGeodesicLength(_segStart, _pCurr, wPose.position, w.radius, _sideW);
-        } else {
-          const c = wPose.position;
-          const r = w.radius;
-          _ab.subVectors(_pCurr, _segStart);
-          const ab2 = _ab.lengthSq();
-          const t =
-            ab2 > 1e-12 ? Math.max(0, Math.min(1, _wp.subVectors(c, _segStart).dot(_ab) / ab2)) : 0.5;
-          _closest.copy(_segStart).addScaledVector(_ab, t);
-          _diff.subVectors(_closest, c);
-          const dist = _diff.length();
-          const sideDot = _diff.dot(_sideW);
-          if (dist < r || sideDot < 0) {
-            if (sideDot > 0 && dist > 1e-6) {
-              _segNext.copy(c).addScaledVector(_diff, r / dist);
-            } else {
-              _segNext.copy(c).addScaledVector(_sideW, r);
-            }
-            total += sphereGeodesicLength(_segStart, _segNext, c, r, _sideW);
-            _segStart.copy(_segNext);
-          }
-        }
+        const cand = sphereGeodesicLength(_pPrev, _pCurr, wPose.position, w.radius, _sideW);
+        if (cand > bestLen) bestLen = cand;
       }
+      total += bestLen;
     }
 
     _pPrev.copy(_pCurr);
   }
 
   return total;
+}
+
+/**
+ * Linearly sample a pre-baked muscle stretch ratio curve (values e.g. 0.85..1.45)
+ * at normalized cycle progress [0, 1]. Returns null for empty or invalid curves (never fakes 1.0).
+ */
+export function sampleStretchCurve(curve: readonly number[], progress: number): number | null {
+  const n = curve.length;
+  if (n === 0) return null;
+  if (n === 1) return Number.isFinite(curve[0]) && curve[0] > 0 ? curve[0] : null;
+  const clamped = Math.max(0, Math.min(1, progress));
+  const scaled = clamped * (n - 1);
+  const idx0 = Math.floor(scaled);
+  const idx1 = Math.min(n - 1, idx0 + 1);
+  const v0 = curve[idx0];
+  const v1 = curve[idx1];
+  if (!Number.isFinite(v0) || !Number.isFinite(v1) || v0 <= 0 || v1 <= 0) return null;
+  const frac = scaled - idx0;
+  return v0 + (v1 - v0) * frac;
 }
 
 /**

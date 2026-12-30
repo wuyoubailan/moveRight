@@ -12,6 +12,7 @@ import {
 import { RigStage } from "./three/RigStage";
 import type {
   AnatomyCalloutPin,
+  AnatomyDisplayMode,
   CameraPresetId,
   EquipmentId,
   GoalId,
@@ -20,6 +21,7 @@ import type {
   LiveMuscleMetric,
   MuscleRole,
   PickedStructureInfo,
+  RigQualityMode,
   TrackedMuscleDetail,
 } from "./types/exercise";
 
@@ -46,7 +48,9 @@ export function App() {
   const [isMistake, setIsMistake] = useState(false);
   const [activeMistakeIdx, setActiveMistakeIdx] = useState(0);
   const [heatViewMode, setHeatViewMode] = useState<HeatViewMode>("effort");
-  const [isXray, setIsXray] = useState(false);
+  const [anatomyMode, setAnatomyMode] = useState<AnatomyDisplayMode>("muscles");
+  const [qualityMode, setQualityMode] = useState<RigQualityMode>("lite");
+  const [qualityLoading, setQualityLoading] = useState(false);
   const [showArrows, setShowArrows] = useState(true);
   const [steamEnabled, setSteamEnabled] = useState(true);
   const [reducedMotion, setReducedMotion] = useState<boolean>(() =>
@@ -73,6 +77,9 @@ export function App() {
   const [retryingProp, setRetryingProp] = useState(false);
   const [clipError, setClipError] = useState<string | null>(null);
   const [retryingClip, setRetryingClip] = useState(false);
+  const [curvesError, setCurvesError] = useState<string | null>(null);
+  const [retryingCurves, setRetryingCurves] = useState(false);
+  const [qualityError, setQualityError] = useState<string | null>(null);
   const [hoveredPart, setHoveredPart] = useState<PickedStructureInfo | null>(null);
   const [liveMetrics, setLiveMetrics] = useState<Record<string, LiveMuscleMetric>>({});
 
@@ -155,6 +162,24 @@ export function App() {
         if (status === "error") setClipError(message ?? "Clip load failed");
         else setClipError(null);
       },
+      onCurvesStatusChange: (status, message) => {
+        if (cancelled) return;
+        if (status === "error") setCurvesError(message ?? "Curves load failed");
+        else setCurvesError(null);
+      },
+      onQualityChange: (mode, isLoading) => {
+        if (cancelled) return;
+        setQualityMode(mode);
+        setQualityLoading(isLoading);
+      },
+      onQualityError: (message) => {
+        if (cancelled) return;
+        setQualityError(message);
+      },
+      onAnatomyModeChange: (mode) => {
+        if (cancelled) return;
+        setAnatomyMode(mode);
+      },
     });
     stageRef.current = stage;
     stage.setReducedMotion(reducedMotion);
@@ -209,8 +234,17 @@ export function App() {
   }, [heatViewMode]);
 
   useEffect(() => {
-    stageRef.current?.setXrayMode(isXray);
-  }, [isXray]);
+    stageRef.current?.setAnatomyMode(anatomyMode);
+  }, [anatomyMode]);
+
+  const handleToggleQuality = () => {
+    if (!stageRef.current || qualityLoading) return;
+    const next: RigQualityMode = qualityMode === "lite" ? "hd" : "lite";
+    if (next === "lite" && anatomyMode !== "muscles") {
+      setAnatomyMode("muscles");
+    }
+    void stageRef.current.setQualityMode(next);
+  };
 
   useEffect(() => {
     stageRef.current?.setShowArrows(showArrows);
@@ -257,6 +291,22 @@ export function App() {
     } finally {
       setRetryingClip(false);
     }
+  };
+
+  const handleRetryCurves = async () => {
+    if (!stageRef.current || retryingCurves) return;
+    setRetryingCurves(true);
+    try {
+      await stageRef.current.retryCurves();
+    } finally {
+      setRetryingCurves(false);
+    }
+  };
+
+  const handleRetryQualityHd = async () => {
+    if (!stageRef.current || qualityLoading) return;
+    setQualityError(null);
+    await stageRef.current.setQualityMode("hd");
   };
 
   const toggleFocusMuscles = (key: string, ids: string[]) => {
@@ -661,12 +711,48 @@ export function App() {
                       {ui.steamBtn}
                     </button>
                   )}
+                  <div className="segmented anatomy-mode-seg" role="group" aria-label={ui.xrayBtn}>
+                    <button
+                      type="button"
+                      data-testid="layer-muscles-btn"
+                      aria-pressed={anatomyMode === "muscles"}
+                      className={`seg-btn ${anatomyMode === "muscles" ? "active" : ""}`}
+                      onClick={() => setAnatomyMode("muscles")}
+                    >
+                      {ui.layerMuscles}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="layer-xray-btn"
+                      aria-pressed={anatomyMode === "xray"}
+                      className={`seg-btn ${anatomyMode === "xray" ? "active" : ""}`}
+                      onClick={() => setAnatomyMode("xray")}
+                    >
+                      {ui.layerXray}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="layer-bones-btn"
+                      aria-pressed={anatomyMode === "bones_only"}
+                      className={`seg-btn ${anatomyMode === "bones_only" ? "active" : ""}`}
+                      onClick={() => setAnatomyMode("bones_only")}
+                    >
+                      {ui.layerBones}
+                    </button>
+                  </div>
                   <button
                     type="button"
-                    className={`tool-btn ${isXray ? "active" : ""}`}
-                    onClick={() => setIsXray((v) => !v)}
+                    data-testid="quality-toggle-btn"
+                    className={`tool-btn ${qualityMode === "hd" ? "active" : ""}`}
+                    disabled={qualityLoading}
+                    onClick={handleToggleQuality}
+                    title={qualityMode === "lite" ? "39k tris → 207k tris" : "207k tris → 39k tris"}
                   >
-                    {ui.xrayBtn}
+                    {qualityLoading
+                      ? ui.qualityLoading
+                      : qualityMode === "hd"
+                        ? ui.qualityHd
+                        : ui.qualityLite}
                   </button>
                   <button
                     type="button"
@@ -745,6 +831,38 @@ export function App() {
                     {retryingClip ? ui.propRetrying : ui.clipRetryBtn}
                   </button>
                 </div>
+              </div>
+            )}
+
+            {curvesError && (
+              <div className="stage-alert-banner" role="alert" data-testid="curves-error-banner">
+                <span>
+                  <strong>{ui.curvesErrorTitle}</strong> · {ui.curvesErrorBody} ({curvesError})
+                </span>
+                <button
+                  type="button"
+                  className="tool-btn"
+                  disabled={retryingCurves}
+                  onClick={handleRetryCurves}
+                >
+                  {retryingCurves ? ui.propRetrying : ui.curvesRetryBtn}
+                </button>
+              </div>
+            )}
+
+            {qualityError && (
+              <div className="stage-alert-banner" role="alert" data-testid="quality-error-banner">
+                <span>
+                  <strong>{ui.qualityErrorTitle}</strong> ({qualityError})
+                </span>
+                <button
+                  type="button"
+                  className="tool-btn"
+                  disabled={qualityLoading}
+                  onClick={handleRetryQualityHd}
+                >
+                  {qualityLoading ? ui.propRetrying : ui.qualityRetryBtn}
+                </button>
               </div>
             )}
 

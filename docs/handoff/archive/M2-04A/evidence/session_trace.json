@@ -1,0 +1,92 @@
+{
+  "bundleScriptUrl": "http://127.0.0.1:4173/assets/index-pYy1s9ST.js",
+  "stylesheetUrl": "http://127.0.0.1:4173/assets/index-CgDEN5Xu.css",
+  "pausedNormalDelta": { "raf": 0, "render": 0 },
+  "pausedMistakeDelta": { "raf": 0, "render": 0 },
+  "staticPoseDelta": { "raf": 0, "render": 0, "exerciseId": "wall_sit" },
+  "scrubSteamDismissal": {
+    "during": { "sliderVal": "503", "isScrubbing": true, "steamActive": false, "steamParticles": 0, "steamPointsVisible": false, "drawCalls": 6 },
+    "post": { "isScrubbing": false, "steamActive": true, "steamParticles": 8, "steamPointsVisible": true, "drawCalls": 7 }
+  },
+  "reducedMotionSteamDismissal": {
+    "source": "native Chrome CDP Emulation.setEmulatedMedia on http://127.0.0.1:4173/ (index-pYy1s9ST.js)",
+    "before": { "timestampIso": "2026-12-30T08:53:50.204Z", "reducedMotion": false, "steamActive": true, "steamParticles": 2, "steamPointsVisible": true, "drawCalls": 7, "usingPrebakedCurves": true },
+    "reduced": { "timestampIso": "2026-12-30T08:53:50.623Z", "matchesReducedMotion": true, "reducedMotion": true, "steamActive": false, "steamParticles": 0, "steamPointsVisible": false, "drawCalls": 6, "usingPrebakedCurves": true },
+    "restored": { "timestampIso": "2026-12-30T08:53:51.463Z", "matchesReducedMotion": false, "reducedMotion": false, "steamActive": true, "steamParticles": 27, "steamPointsVisible": true, "drawCalls": 7, "usingPrebakedCurves": true }
+  },
+  "tabVisibility": {
+    "source": "native Chrome CDP Target.createTarget + Target.activateTarget tab switch on http://127.0.0.1:4173/ (index-pYy1s9ST.js)",
+    "before": { "timestampIso": "2026-12-30T08:53:51.465Z", "hidden": false, "visibilityState": "visible", "scheduledRafCount": 41, "renderedFrameCount": 35 },
+    "hiddenT0": { "timestampIso": "2026-12-30T08:53:51.819Z", "hidden": true, "visibilityState": "hidden", "scheduledRafCount": 41, "renderedFrameCount": 35 },
+    "hiddenT1": { "timestampIso": "2026-12-30T08:53:53.022Z", "hidden": true, "visibilityState": "hidden", "scheduledRafCount": 41, "renderedFrameCount": 35 },
+    "hiddenDelta": { "raf": 0, "render": 0 },
+    "restored": { "timestampIso": "2026-12-30T08:53:53.769Z", "hidden": false, "visibilityState": "visible", "scheduledRafCount": 61, "renderedFrameCount": 50, "steamActive": true, "steamParticles": 43 },
+    "resumedDelta": { "raf": 20, "render": 15 }
+  },
+  "rapidSwitchEvents": [
+    { "step": 1, "action": "click 肌肉", "timestampIso": "2026-12-30T08:51:08.694Z", "qualityMode": "hd", "anatomyMode": "muscles", "drawCalls": 6 },
+    { "step": 2, "action": "click 透视", "timestampIso": "2026-12-30T08:51:09.714Z", "qualityMode": "hd", "anatomyMode": "xray", "drawCalls": 12 },
+    { "step": 3, "action": "click 纯骨骼", "timestampIso": "2026-12-30T08:51:10.201Z", "qualityMode": "hd", "anatomyMode": "bones_only", "drawCalls": 12 },
+    { "step": 4, "action": "click 流畅", "timestampIso": "2026-12-30T08:51:10.690Z", "qualityMode": "lite", "anatomyMode": "muscles", "drawCalls": 10 },
+    { "step": 5, "action": "immediately click 纯骨骼", "timestampIso": "2026-12-30T08:51:11.845Z", "qualityMode": "hd", "anatomyMode": "bones_only", "drawCalls": 6 },
+    { "step": 6, "action": "wait 1200ms settled", "timestampIso": "2026-12-30T08:51:13.343Z", "qualityMode": "hd", "anatomyMode": "bones_only", "drawCalls": 6 }
+  ],
+  "finalRapidState": { "qualityBtnText": "高清", "bonesPressed": "true", "xrayPressed": "false", "musclesPressed": "false", "qualityMode": "hd", "anatomyMode": "bones_only", "drawCalls": 6 },
+  "mobile390ResetView": {
+    "timestampIso": "2026-12-30T08:52:43.415Z",
+    "screenshot": "r5_mobile_390_goblet.png",
+    "viewport": { "width": 390, "height": 844 },
+    "cameraPreset": "hero45",
+    "resetViewClicked": true,
+    "exerciseId": "dumbbell_goblet_squat",
+    "progress": 0,
+    "qualityMode": "hd",
+    "anatomyMode": "muscles",
+    "boxes": {
+      "html": { "x": 0, "y": 0, "width": 380, "height": 844 },
+      "body": { "x": 0, "y": 0, "width": 380, "height": 844 },
+      "header": { "x": 0, "y": 0, "width": 380, "height": 120 },
+      "main": { "x": 0, "y": 120, "width": 380, "height": 3103.375 },
+      "canvas": { "x": 0, "y": 120, "width": 380, "height": 460 }
+    }
+  },
+  "steps": [
+    { "stepName": "1_squat_muscles_lite", "timestampIso": "2026-12-30T08:50:43.679Z", "screenshot": "r5_squat_muscles_lite.png", "steamTelemetry": { "anatomyMode": "muscles", "drawCalls": 3, "isPlaying": true, "qualityMode": "lite", "steamActive": true, "steamParticles": 1, "usingPrebakedCurves": true } },
+    { "stepName": "2a_squat_muscles_hd", "timestampIso": "2026-12-30T08:51:05.000Z", "screenshot": "r5_squat_muscles_hd.png", "steamTelemetry": { "anatomyMode": "muscles", "drawCalls": 7, "qualityMode": "hd", "steamActive": true, "steamParticles": 15, "usingPrebakedCurves": true } },
+    { "stepName": "2b_squat_xray_hd", "timestampIso": "2026-12-30T08:51:06.000Z", "screenshot": "r5_squat_xray_hd.png", "steamTelemetry": { "anatomyMode": "xray", "drawCalls": 10, "isXray": true, "qualityMode": "hd", "steamActive": false, "usingPrebakedCurves": true } },
+    { "stepName": "2c_squat_bones_hd", "timestampIso": "2026-12-30T08:51:07.000Z", "screenshot": "r5_squat_bones_hd.png", "steamTelemetry": { "anatomyMode": "bones_only", "drawCalls": 6, "p50Ms": 41.3, "p95Ms": 56, "qualityMode": "hd", "steamActive": false, "usingPrebakedCurves": true } },
+    { "stepName": "3a_chinup_bones_hd", "timestampIso": "2026-12-30T08:51:18.000Z", "screenshot": "r5_chinup_bones_hd.png", "rigTelemetry": { "exerciseId": "chin_up", "qualityMode": "hd", "anatomyMode": "bones_only", "progress": 0.081, "drawCalls": 11 } },
+    { "stepName": "3b_chinup_muscles_lite", "timestampIso": "2026-12-30T08:51:21.158Z", "screenshot": "r5_chinup_muscles_lite.png", "immediatelyAfterDowngrade": { "qualityMode": "lite", "anatomyMode": "muscles", "drawCalls": 14 }, "rigTelemetry": { "exerciseId": "chin_up", "qualityMode": "lite", "anatomyMode": "muscles", "progress": 0.355 } },
+    { "stepName": "4a_goblet_front_00", "timestampIso": "2026-12-30T08:51:41.721Z", "screenshot": "r5_goblet_front_00.png", "rigTelemetry": { "cameraPreset": "front", "exerciseId": "dumbbell_goblet_squat", "phaseIndex": 0, "progress": 0, "qualityMode": "hd", "pelvis": [0, 0.926, 0.052], "hand_l": [0.085, 1.294, 0.314] } },
+    { "stepName": "4b_goblet_front_25", "timestampIso": "2026-12-30T08:51:44.118Z", "screenshot": "r5_goblet_front_25.png", "rigTelemetry": { "cameraPreset": "front", "exerciseId": "dumbbell_goblet_squat", "phaseIndex": 1, "progress": 0.25, "qualityMode": "hd", "pelvis": [0, 0.797, -0.056], "hand_l": [0.085, 1.102, 0.388] } },
+    { "stepName": "4c_goblet_front_50", "timestampIso": "2026-12-30T08:51:46.142Z", "screenshot": "r5_goblet_front_50.png", "rigTelemetry": { "cameraPreset": "front", "exerciseId": "dumbbell_goblet_squat", "phaseIndex": 2, "progress": 0.5, "qualityMode": "hd", "pelvis": [0, 0.482, -0.121], "hand_l": [0.085, 0.72, 0.409] } },
+    { "stepName": "4d_goblet_front_75", "timestampIso": "2026-12-30T08:51:48.361Z", "screenshot": "r5_goblet_front_75.png", "rigTelemetry": { "cameraPreset": "front", "exerciseId": "dumbbell_goblet_squat", "phaseIndex": 3, "progress": 0.75, "qualityMode": "hd", "pelvis": [0, 0.838, -0.04], "hand_l": [0.085, 1.156, 0.379] } },
+    { "stepName": "4e_goblet_front_99", "timestampIso": "2026-12-30T08:51:50.765Z", "screenshot": "r5_goblet_front_99.png", "rigTelemetry": { "cameraPreset": "front", "exerciseId": "dumbbell_goblet_squat", "phaseIndex": 3, "progress": 0.99, "qualityMode": "hd", "pelvis": [0, 0.926, 0.052], "hand_l": [0.085, 1.294, 0.314] } },
+    { "stepName": "4f_goblet_side_00", "timestampIso": "2026-12-30T08:52:04.928Z", "screenshot": "r5_goblet_side_00.png", "rigTelemetry": { "cameraPreset": "side", "exerciseId": "dumbbell_goblet_squat", "phaseIndex": 0, "progress": 0, "qualityMode": "hd", "pelvis": [0, 0.926, 0.052], "hand_l": [0.085, 1.294, 0.314] } },
+    { "stepName": "4g_goblet_side_25", "timestampIso": "2026-12-30T08:52:08.885Z", "screenshot": "r5_goblet_side_25.png", "rigTelemetry": { "cameraPreset": "side", "exerciseId": "dumbbell_goblet_squat", "phaseIndex": 1, "progress": 0.25, "qualityMode": "hd", "pelvis": [0, 0.797, -0.056], "hand_l": [0.085, 1.102, 0.388] } },
+    { "stepName": "4h_goblet_side_50", "timestampIso": "2026-12-30T08:52:11.235Z", "screenshot": "r5_goblet_side_50.png", "rigTelemetry": { "cameraPreset": "side", "exerciseId": "dumbbell_goblet_squat", "phaseIndex": 2, "progress": 0.5, "qualityMode": "hd", "pelvis": [0, 0.482, -0.121], "hand_l": [0.085, 0.72, 0.409] } },
+    { "stepName": "4i_goblet_side_75", "timestampIso": "2026-12-30T08:52:13.505Z", "screenshot": "r5_goblet_side_75.png", "rigTelemetry": { "cameraPreset": "side", "exerciseId": "dumbbell_goblet_squat", "phaseIndex": 3, "progress": 0.75, "qualityMode": "hd", "pelvis": [0, 0.838, -0.04], "hand_l": [0.085, 1.156, 0.379] } },
+    { "stepName": "4j_goblet_side_99", "timestampIso": "2026-12-30T08:52:15.501Z", "screenshot": "r5_goblet_side_99.png", "rigTelemetry": { "cameraPreset": "side", "exerciseId": "dumbbell_goblet_squat", "phaseIndex": 3, "progress": 0.99, "qualityMode": "hd", "pelvis": [0, 0.926, 0.052], "hand_l": [0.085, 1.294, 0.314] } },
+    { "stepName": "4k_goblet_hands_closeup", "timestampIso": "2026-12-30T08:52:20.000Z", "screenshot": "r5_goblet_hands_closeup.png", "rigTelemetry": { "cameraPreset": "hero45", "exerciseId": "dumbbell_goblet_squat", "phaseIndex": 2, "progress": 0.5, "qualityMode": "hd" } },
+    { "stepName": "5_mobile_390_goblet_reset", "timestampIso": "2026-12-30T08:52:43.415Z", "screenshot": "r5_mobile_390_goblet.png", "viewport": "390x844", "cameraPreset": "hero45", "canvasBox": { "width": 380, "height": 460 }, "scrollWidthCheck": "380 <= 390" },
+    {
+      "stepName": "6a_curves_404_banner",
+      "timestampIso": "2026-12-30T08:54:47.151Z",
+      "screenshot": "r5_curves_404_banner.png",
+      "curvesResponse": { "url": "http://127.0.0.1:4173/assets/clips/curves.json", "status": 404, "statusText": "Not Found", "contentType": "text/plain; charset=utf-8" },
+      "bannerVisible": true,
+      "bannerText": "预烘焙肌群曲线不可用 · 未能加载或校验预烘焙拉伸曲线与包围盒资产，已停用实时测地线重算，请点击重试恢复。 (Pre-baked curves HTTP 404)重试加载曲线",
+      "steamTelemetry": { "drawCalls": 7, "qualityMode": "lite", "usingPrebakedCurves": false },
+      "musclePanelStretchReadout": ["95% · 无附着点", "80% · 无附着点", "56% · 无附着点", "29% · 无附着点", "64% · 无附着点", "52% · 无附着点"]
+    },
+    {
+      "stepName": "6b_curves_retry_recovered",
+      "timestampIso": "2026-12-30T08:54:55.000Z",
+      "screenshot": "r5_curves_recovered.png",
+      "curvesRetryResponse": { "url": "http://127.0.0.1:4173/assets/clips/curves.json", "status": 200, "statusText": "OK", "contentType": "application/json; charset=utf-8" },
+      "bannerCount": 0,
+      "steamTelemetry": { "drawCalls": 7, "qualityMode": "lite", "steamActive": true, "steamParticles": 43, "usingPrebakedCurves": true },
+      "musclePanelStretchReadout": ["43% · 1.05×", "42% · 1.10×", "24% · 1.05×", "26% · 1.05×", "33% · 1.02×", "19% · 1.08×"]
+    }
+  ]
+}

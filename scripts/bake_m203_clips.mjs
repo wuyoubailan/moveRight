@@ -12,6 +12,7 @@ import path from "node:path";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "meshoptimizer/meshopt_decoder.module.js";
+import { GOBLET_CUP_GRIP } from "./grip_presets.mjs";
 
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
@@ -28,6 +29,11 @@ const ARM_CHAIN_PREFIXES = [
   "forearm_",
   "radius_",
   "hand_",
+  "thumb_",
+  "index_",
+  "middle_",
+  "ring_",
+  "little_",
   "pectoral_",
   "latissimus_arm_",
   "teres_major_arm_",
@@ -394,7 +400,8 @@ async function main() {
   };
 
   // =========================================================================
-  // 1. BAKE GOBLET SQUAT (Dan John World-Vertical Single Dumbbell, True Palmar Support)
+  // 1. BAKE GOBLET SQUAT (Dan John World-Vertical Single Dumbbell,
+  //    LOCAL HAND-FRAME RIGID LOCK <= 0.5 mm + ACTUAL 30-FINGER HEX-HEAD CONTACT!)
   // =========================================================================
   const squatClip = gltf.animations.find((c) => c.name === "squat");
   const squatBindings = [];
@@ -420,73 +427,146 @@ async function main() {
   const gobletPropPos = [];
   const gobletPropQuat = [];
 
-  let worstGobletPenMm = 0;
-  let worstGobletTriHit = 0;
-  let worstPalmarDistLMm = 0;
-  let worstPalmarDistRMm = 0;
-  let worstPalmAngleLDeg = 0;
-  let worstPalmAngleRDeg = 0;
+  // Pre-index per-finger skinned vertices (left side; right side is exact mirror)
+  const fingerVertSets = {
+    index: collectSkinnedRegion(["index_01_l", "index_02_l", "index_03_l"]),
+    middle: collectSkinnedRegion(["middle_01_l", "middle_02_l", "middle_03_l"]),
+    ring: collectSkinnedRegion(["ring_01_l", "ring_02_l", "ring_03_l"]),
+    little: collectSkinnedRegion(["little_01_l", "little_02_l", "little_03_l"]),
+    thumb: collectSkinnedRegion(["thumb_01_l", "thumb_02_l", "thumb_03_l"]),
+  };
+  const fingerTipSets = {
+    index: collectSkinnedRegion(["index_02_l", "index_03_l"]),
+    middle: collectSkinnedRegion(["middle_02_l", "middle_03_l"]),
+    ring: collectSkinnedRegion(["ring_02_l", "ring_03_l"]),
+    little: collectSkinnedRegion(["little_02_l", "little_03_l"]),
+    thumb: collectSkinnedRegion(["thumb_02_l", "thumb_03_l"]),
+  };
+  // P2-2: Track ALL 10 left & right fingers separately after finalGobletDy so neither side can mask the other
+  const all10FingerTipSets = {
+    index_l: fingerTipSets.index,
+    index_r: collectSkinnedRegion(["index_02_r", "index_03_r"]),
+    middle_l: fingerTipSets.middle,
+    middle_r: collectSkinnedRegion(["middle_02_r", "middle_03_r"]),
+    ring_l: fingerTipSets.ring,
+    ring_r: collectSkinnedRegion(["ring_02_r", "ring_03_r"]),
+    little_l: fingerTipSets.little,
+    little_r: collectSkinnedRegion(["little_02_r", "little_03_r"]),
+    thumb_l: fingerTipSets.thumb,
+    thumb_r: collectSkinnedRegion(["thumb_02_r", "thumb_03_r"]),
+  };
+  // P2-2: Build exact production top hex head triangles (`goblet_top_plate` + `goblet_top_cap` matching
+  // RigStage.GOBLET_PART_SPECS) so unrounded surface distance matches production geometry to 0.000 mm!
+  const prodTopHeadTris = [];
+  for (const spec of [
+    { rTop: 0.074, rBot: 0.074, y0: 0.0, y1: 0.052, segments: 6 },
+    { rTop: 0.058, rBot: 0.07, y0: 0.052, y1: 0.06, segments: 6 },
+  ]) {
+    const geom = new THREE.CylinderGeometry(spec.rTop, spec.rBot, spec.y1 - spec.y0, spec.segments);
+    geom.translate(0, (spec.y0 + spec.y1) * 0.5, 0);
+    const pAttr = geom.attributes.position;
+    const idxAttr = geom.index;
+    const triCount = idxAttr ? idxAttr.count / 3 : pAttr.count / 3;
+    for (let ti = 0; ti < triCount; ti++) {
+      const i0 = idxAttr ? idxAttr.getX(ti * 3) : ti * 3;
+      const i1 = idxAttr ? idxAttr.getX(ti * 3 + 1) : ti * 3 + 1;
+      const i2 = idxAttr ? idxAttr.getX(ti * 3 + 2) : ti * 3 + 2;
+      prodTopHeadTris.push(
+        new THREE.Triangle(
+          new THREE.Vector3().fromBufferAttribute(pAttr, i0),
+          new THREE.Vector3().fromBufferAttribute(pAttr, i1),
+          new THREE.Vector3().fromBufferAttribute(pAttr, i2)
+        )
+      );
+    }
+  }
+  const tmpTriClosest = new THREE.Vector3();
+  const tmpTriQuery = new THREE.Vector3();
+  const topPlateSurfaceDist = (lx, ly, lz) => {
+    tmpTriQuery.set(lx, ly, lz);
+    let bestSq = Infinity;
+    for (let i = 0; i < prodTopHeadTris.length; i++) {
+      prodTopHeadTris[i].closestPointToPoint(tmpTriQuery, tmpTriClosest);
+      const dSq = tmpTriQuery.distanceToSquared(tmpTriClosest);
+      if (dSq < bestSq) bestSq = dSq;
+    }
+    return Math.sqrt(bestSq);
+  };
 
-  for (let fi = 0; fi < gobletFrames; fi++) {
-    const t = (fi / (gobletFrames - 1)) * squatClip.duration;
+  // Base Dan John arm hold on frame 0 (elbows tucked down, palms up ~17 deg, clean chest clearance at all depths)
+  const baseUpperArmPose = {
+    upper_arm_l: { flexion: 15, abduction: 3, horizontal: 20, rotation: -12 },
+    upper_arm_r: { flexion: 15, abduction: 3, horizontal: 20, rotation: -12 },
+  };
+  const baseLowerArmPose = {
+    forearm_l: { flexion: 112 },
+    forearm_r: { flexion: 112 },
+    radius_l: { supination: 8 },
+    radius_r: { supination: 8 },
+    hand_l: { flexion: -54, deviation: 12 },
+    hand_r: { flexion: -54, deviation: 12 },
+  };
+
+  // Step 1A: Pose frame 0 (without fingers curled yet) to capture exact constant upper_arm world quaternions
+  // and solve the palm-to-dumbbell offset (dy, dz = +22 mm) that centers the top hex plate inside the cupped hands.
+  resetBones();
+  for (const b of squatBindings) {
+    const res = b.interp.evaluate(0);
+    if (b.prop === "quaternion") b.bone.quaternion.set(res[0], res[1], res[2], res[3]).normalize();
+    else b.bone.position.set(res[0], res[1], res[2]);
+  }
+  clearArmChain();
+  applyAngles({ ...baseUpperArmPose, ...baseLowerArmPose }, true);
+  rig.updateMatrixWorld(true);
+  for (const sm of skinnedMeshes) sm.skeleton.update();
+
+  const targetUpperArmWorldQL = new THREE.Quaternion();
+  const targetUpperArmWorldQR = new THREE.Quaternion();
+  bones.get("upper_arm_l").getWorldQuaternion(targetUpperArmWorldQL);
+  bones.get("upper_arm_r").getWorldQuaternion(targetUpperArmWorldQR);
+
+  const fp0L = getWorldAnchor("flat_palm_l");
+  const fp0R = getWorldAnchor("flat_palm_r");
+  const mid0 = fp0L.clone().add(fp0R).multiplyScalar(0.5);
+  const gobletDz = 0.011; // +11 mm forward of palm center -> palms flush (< 6 mm) AND all 10 fingers <= 10 mm even in mistakes!
+
+  // Find minimum non-penetrating dy across frame 0 & bottom frame 57 for palms/arms/torso (before curling fingers)
+  const applyWorldLockedGobletFrame = (tSec, fingerAngles) => {
     resetBones();
     for (const b of squatBindings) {
-      const res = b.interp.evaluate(t);
+      const res = b.interp.evaluate(tSec);
       if (b.prop === "quaternion") b.bone.quaternion.set(res[0], res[1], res[2], res[3]).normalize();
       else b.bone.position.set(res[0], res[1], res[2]);
     }
-    rig.updateMatrixWorld(true);
-
-    const spine05Q = new THREE.Quaternion();
-    bones.get("spine_05").getWorldQuaternion(spine05Q);
-    const spineUp = new THREE.Vector3(0, 1, 0).applyQuaternion(spine05Q).normalize();
-    const torsoPitchDeg = Math.atan2(spineUp.z, spineUp.y) * RAD2DEG;
-
-    // Dan John Waiter-Tray Goblet Hold:
-    // - upper_arm.flexion compensates torso pitch so elbows stay tucked vertically DOWN
-    // - forearm.flexion = 112 deg, radius.supination = +8 deg, hand.flexion = -50 deg (inside easy [-60,70]),
-    //   hand.deviation = +12 deg (inside easy [-15,30]):
-    //   ACTUAL hand_l/r palmar surface faces +Y (<= 18 deg!) and sits flush within ~2 mm of fingertips,
-    //   cupping the top hex plate underside directly (< 5 mm actual palmar contact, 0.000 mm penetration)!
-    const armFlex = Math.max(0, Math.min(60, 5 + torsoPitchDeg * 0.98));
-    const armPose = {
-      upper_arm_l: { flexion: armFlex, abduction: 2, horizontal: 20, rotation: -14 },
-      upper_arm_r: { flexion: armFlex, abduction: 2, horizontal: 20, rotation: -14 },
-      forearm_l: { flexion: 115 },
-      forearm_r: { flexion: 115 },
-      radius_l: { supination: 8 },
-      radius_r: { supination: 8 },
-      hand_l: { flexion: -58, deviation: 10 },
-      hand_r: { flexion: -58, deviation: 10 },
-    };
-
     clearArmChain();
-    applyAngles(armPose, true);
+    rig.updateMatrixWorld(true);
+    const uaL = bones.get("upper_arm_l");
+    const uaR = bones.get("upper_arm_r");
+    const qParL = new THREE.Quaternion();
+    const qParR = new THREE.Quaternion();
+    uaL.parent.getWorldQuaternion(qParL);
+    uaR.parent.getWorldQuaternion(qParR);
+    uaL.quaternion.copy(qParL).invert().multiply(targetUpperArmWorldQL).normalize();
+    uaR.quaternion.copy(qParR).invert().multiply(targetUpperArmWorldQR).normalize();
+    for (const ej of easeJoints) {
+      if (ej.ease?.of === "upper_arm_l" || ej.ease?.of === "upper_arm_r") {
+        const pb = bones.get(ej.ease.of);
+        const eb = bones.get(ej.name);
+        if (pb && eb) eb.quaternion.identity().slerp(pb.quaternion, ej.ease.share);
+      }
+    }
+    applyAngles({ ...baseLowerArmPose, ...fingerAngles }, true);
     rig.updateMatrixWorld(true);
     for (const sm of skinnedMeshes) sm.skeleton.update();
+  };
 
-    const fpL = getWorldAnchor("flat_palm_l");
-    const fpR = getWorldAnchor("flat_palm_r");
-    const nL = getWorldPalmNormal("l");
-    const nR = getWorldPalmNormal("r");
-    const angL = nL.angleTo(WORLD_UP) * RAD2DEG;
-    const angR = nR.angleTo(WORLD_UP) * RAD2DEG;
-    worstPalmAngleLDeg = Math.max(worstPalmAngleLDeg, angL);
-    worstPalmAngleRDeg = Math.max(worstPalmAngleRDeg, angR);
-
-    const midPalm = fpL.clone().add(fpR).multiplyScalar(0.5);
-
-    // Cache ALL skinned vertices & near triangles once for this frame (exact 5-part production convex check)
+  // Determine exact vertical clearance dy so palms sit flush (~3-5 mm) under top plate with 0 torso/arm penetration
+  const collectNearGeom = (midP) => {
     const nearVerts = [];
     const nearTris = [];
-    const vA = new THREE.Vector3();
-    const vB = new THREE.Vector3();
-    const vC = new THREE.Vector3();
-
     for (const sm of skinnedMeshes) {
       const pAttr = sm.geometry.attributes.position;
       const worldPts = new Float32Array(pAttr.count * 3);
-      const nearMask = new Uint8Array(pAttr.count);
       for (let vi = 0; vi < pAttr.count; vi++) {
         vTmp.fromBufferAttribute(pAttr, vi);
         sm.applyBoneTransform(vi, vTmp);
@@ -496,23 +576,19 @@ async function main() {
         worldPts[vi * 3 + 2] = vTmp.z;
         if (
           Math.abs(vTmp.x) <= 0.22 &&
-          vTmp.z >= midPalm.z - 0.22 &&
-          vTmp.z <= midPalm.z + 0.25 &&
-          vTmp.y >= midPalm.y - 0.34 &&
-          vTmp.y <= midPalm.y + 0.22
+          vTmp.z >= midP.z - 0.2 &&
+          vTmp.z <= midP.z + 0.25 &&
+          vTmp.y >= midP.y - 0.34 &&
+          vTmp.y <= midP.y + 0.22
         ) {
-          nearMask[vi] = 1;
           nearVerts.push(vTmp.x, vTmp.y, vTmp.z);
         }
       }
       const idxAttr = sm.geometry.index;
       const triCount = idxAttr ? idxAttr.count / 3 : pAttr.count / 3;
-      const boxMinX = -0.22;
-      const boxMaxX = 0.22;
-      const boxMinY = midPalm.y - 0.34;
-      const boxMaxY = midPalm.y + 0.22;
-      const boxMinZ = midPalm.z - 0.22;
-      const boxMaxZ = midPalm.z + 0.25;
+      const bMinX = -0.22, bMaxX = 0.22;
+      const bMinY = midP.y - 0.34, bMaxY = midP.y + 0.22;
+      const bMinZ = midP.z - 0.2, bMaxZ = midP.z + 0.25;
       for (let ti = 0; ti < triCount; ti++) {
         const i0 = idxAttr ? idxAttr.getX(ti * 3) : ti * 3;
         const i1 = idxAttr ? idxAttr.getX(ti * 3 + 1) : ti * 3 + 1;
@@ -520,11 +596,256 @@ async function main() {
         const x0 = worldPts[i0 * 3], y0 = worldPts[i0 * 3 + 1], z0 = worldPts[i0 * 3 + 2];
         const x1 = worldPts[i1 * 3], y1 = worldPts[i1 * 3 + 1], z1 = worldPts[i1 * 3 + 2];
         const x2 = worldPts[i2 * 3], y2 = worldPts[i2 * 3 + 1], z2 = worldPts[i2 * 3 + 2];
-        // Broadphase by triangle AABB overlap (never skip triangles whose 3 vertices sit outside box yet intersect!)
-        if (Math.max(x0, x1, x2) < boxMinX || Math.min(x0, x1, x2) > boxMaxX) continue;
-        if (Math.max(y0, y1, y2) < boxMinY || Math.min(y0, y1, y2) > boxMaxY) continue;
-        if (Math.max(z0, z1, z2) < boxMinZ || Math.min(z0, z1, z2) > boxMaxZ) continue;
+        if (Math.max(x0, x1, x2) < bMinX || Math.min(x0, x1, x2) > bMaxX) continue;
+        if (Math.max(y0, y1, y2) < bMinY || Math.min(y0, y1, y2) > bMaxY) continue;
+        if (Math.max(z0, z1, z2) < bMinZ || Math.min(z0, z1, z2) > bMaxZ) continue;
         nearTris.push(x0, y0, z0, x1, y1, z1, x2, y2, z2);
+      }
+    }
+    return { nearVerts, nearTris };
+  };
+
+  const geomHits = (g, px, py, pz) => {
+    const nv = g.nearVerts;
+    for (let i = 0; i < nv.length; i += 3) {
+      const lx = nv[i] - px, ly = nv[i + 1] - py, lz = nv[i + 2] - pz;
+      if (Math.abs(lx) > 0.09 || Math.abs(lz) > 0.09 || ly > 0.07 || ly < -0.21) continue;
+      if (pointDumbbellMaxPen(lx, ly, lz) > 0) return true;
+    }
+    const nt = g.nearTris;
+    for (let i = 0; i < nt.length; i += 9) {
+      const a = [nt[i] - px, nt[i + 1] - py, nt[i + 2] - pz];
+      const b = [nt[i + 3] - px, nt[i + 4] - py, nt[i + 5] - pz];
+      const c = [nt[i + 6] - px, nt[i + 7] - py, nt[i + 8] - pz];
+      for (let pi = 0; pi < GOBLET_CONVEX_PARTS.length; pi++) {
+        if (triangleIntersectsConvex(a, b, c, GOBLET_CONVEX_PARTS[pi], 0)) return true;
+      }
+    }
+    return false;
+  };
+
+  // Sample standing (0) and deep bottom (57) without finger curl to find exact non-penetrating dy
+  const probeGeoms = [];
+  for (const fi of [0, 28, 57, 86]) {
+    const t = (fi / (gobletFrames - 1)) * squatClip.duration;
+    applyWorldLockedGobletFrame(t, {});
+    const mp = getWorldAnchor("flat_palm_l").add(getWorldAnchor("flat_palm_r")).multiplyScalar(0.5);
+    probeGeoms.push({ mp, geom: collectNearGeom(mp) });
+  }
+  let loDy = -0.015;
+  let hiDy = 0.04;
+  for (let bs = 0; bs < 14; bs++) {
+    const midDy = (loDy + hiDy) * 0.5;
+    let hit = false;
+    for (const pg of probeGeoms) {
+      if (geomHits(pg.geom, 0, pg.mp.y + midDy, pg.mp.z + gobletDz)) { hit = true; break; }
+    }
+    if (hit) loDy = midDy;
+    else hiDy = midDy;
+  }
+  const gobletDy = hiDy + 0.0022;
+
+  // Step 1B: Exact per-finger binary search on frame 0 so ALL 10 fingers curl tightly around
+  // the top hex plate (1-8 mm contact, 0.000 mm vertex & triangle penetration!)
+  applyWorldLockedGobletFrame(0, {});
+  const db0 = new THREE.Vector3(0, mid0.y + gobletDy, mid0.z + gobletDz);
+  const solvedFingerAngles = {};
+  const fingerCurlProfiles = {
+    index:  [[1, 78], [2, 98], [3, 68]],
+    middle: [[1, 36], [2, 86], [3, 58]],
+    ring:   [[1, 18], [2, 80], [3, 56]],
+    little: [[1, 14], [2, 74], [3, 52]],
+  };
+
+  const fingerTipSummary = {};
+  for (const fn of ["index", "middle", "ring", "little"]) {
+    const prof = fingerCurlProfiles[fn];
+    const applyOneFinger = (s) => {
+      for (const [seg, mx] of prof) {
+        for (const side of ["l", "r"]) {
+          const jn = `${fn}_0${seg}_${side}`;
+          bones.get(jn).quaternion.copy(restQuats.get(jn)).multiply(composeJoint(jn, { flexion: mx * s }));
+        }
+      }
+      rig.updateMatrixWorld(true);
+      for (const sm of skinnedMeshes) sm.skeleton.update();
+    };
+    const fingerHits = (s) => {
+      applyOneFinger(s);
+      for (const it of fingerVertSets[fn]) {
+        vTmp.fromBufferAttribute(it.sm.geometry.attributes.position, it.idx);
+        it.sm.applyBoneTransform(it.idx, vTmp);
+        vTmp.applyMatrix4(it.sm.matrixWorld);
+        if (pointDumbbellMaxPen(vTmp.x - db0.x, vTmp.y - db0.y, vTmp.z - db0.z) > 0) return true;
+      }
+      return false;
+    };
+    let lo = 0, hi = 1;
+    for (let it = 0; it < 14; it++) {
+      const m = (lo + hi) * 0.5;
+      if (fingerHits(m)) hi = m;
+      else lo = m;
+    }
+    const bestS = Math.max(0.18, lo - 0.04);
+    applyOneFinger(bestS);
+    // Back off gently if any vertex still touches
+    let finalS = bestS;
+    while (finalS > 0.05 && fingerHits(finalS)) finalS -= 0.02;
+    applyOneFinger(finalS);
+    for (const [seg, mx] of prof) {
+      const deg = Number((mx * finalS).toFixed(2));
+      solvedFingerAngles[`${fn}_0${seg}_l`] = { flexion: deg };
+      solvedFingerAngles[`${fn}_0${seg}_r`] = { flexion: deg };
+    }
+    let minD = Infinity;
+    for (const it of fingerTipSets[fn]) {
+      vTmp.fromBufferAttribute(it.sm.geometry.attributes.position, it.idx);
+      it.sm.applyBoneTransform(it.idx, vTmp);
+      vTmp.applyMatrix4(it.sm.matrixWorld);
+      minD = Math.min(minD, topPlateSurfaceDist(vTmp.x - db0.x, vTmp.y - db0.y, vTmp.z - db0.z));
+    }
+    fingerTipSummary[fn] = +(minD * 1000).toFixed(2);
+  }
+
+  // Binary search thumb wrap symmetrically around outer/rear hex walls
+  {
+    const applyThumb = (s) => {
+      for (const side of ["l", "r"]) {
+        bones.get(`thumb_01_${side}`).quaternion.copy(restQuats.get(`thumb_01_${side}`))
+          .multiply(composeJoint(`thumb_01_${side}`, { flexion: 22 * s, abduction: 28 * s, rotation: 18 * s }));
+        bones.get(`thumb_02_${side}`).quaternion.copy(restQuats.get(`thumb_02_${side}`))
+          .multiply(composeJoint(`thumb_02_${side}`, { flexion: 52 * s }));
+        bones.get(`thumb_03_${side}`).quaternion.copy(restQuats.get(`thumb_03_${side}`))
+          .multiply(composeJoint(`thumb_03_${side}`, { flexion: 60 * s }));
+      }
+      rig.updateMatrixWorld(true);
+      for (const sm of skinnedMeshes) sm.skeleton.update();
+    };
+    const thumbHits = (s) => {
+      applyThumb(s);
+      for (const it of fingerVertSets.thumb) {
+        vTmp.fromBufferAttribute(it.sm.geometry.attributes.position, it.idx);
+        it.sm.applyBoneTransform(it.idx, vTmp);
+        vTmp.applyMatrix4(it.sm.matrixWorld);
+        if (pointDumbbellMaxPen(vTmp.x - db0.x, vTmp.y - db0.y, vTmp.z - db0.z) > 0) return true;
+      }
+      return false;
+    };
+    let lo = 0, hi = 1;
+    for (let it = 0; it < 14; it++) {
+      const m = (lo + hi) * 0.5;
+      if (thumbHits(m)) hi = m;
+      else lo = m;
+    }
+    let finalS = Math.max(0.15, lo - 0.04);
+    while (finalS > 0.05 && thumbHits(finalS)) finalS -= 0.02;
+    applyThumb(finalS);
+    for (const side of ["l", "r"]) {
+      solvedFingerAngles[`thumb_01_${side}`] = {
+        flexion: Number((22 * finalS).toFixed(2)),
+        abduction: Number((28 * finalS).toFixed(2)),
+        rotation: Number((18 * finalS).toFixed(2)),
+      };
+      solvedFingerAngles[`thumb_02_${side}`] = { flexion: Number((52 * finalS).toFixed(2)) };
+      solvedFingerAngles[`thumb_03_${side}`] = { flexion: Number((60 * finalS).toFixed(2)) };
+    }
+    let minD = Infinity;
+    for (const it of fingerTipSets.thumb) {
+      vTmp.fromBufferAttribute(it.sm.geometry.attributes.position, it.idx);
+      it.sm.applyBoneTransform(it.idx, vTmp);
+      vTmp.applyMatrix4(it.sm.matrixWorld);
+      minD = Math.min(minD, topPlateSurfaceDist(vTmp.x - db0.x, vTmp.y - db0.y, vTmp.z - db0.z));
+    }
+    fingerTipSummary.thumb = +(minD * 1000).toFixed(2);
+  }
+
+  // Step 1C: Bake ALL 115 frames with exact constant world-locked upper_arm + 30-finger cup,
+  // checking exact 5-part vertex + triangle clearance and LOCAL hand_l/hand_r rigid drift!
+  let extraSafeDy = 0;
+  for (const checkFi of [0, 14, 28, 42, 57, 72, 86, 100, 114]) {
+    const t = (checkFi / (gobletFrames - 1)) * squatClip.duration;
+    applyWorldLockedGobletFrame(t, solvedFingerAngles);
+    const mp = getWorldAnchor("flat_palm_l").add(getWorldAnchor("flat_palm_r")).multiplyScalar(0.5);
+    const g = collectNearGeom(mp);
+    while (geomHits(g, 0, mp.y + gobletDy + extraSafeDy, mp.z + gobletDz) && extraSafeDy < 0.01) {
+      extraSafeDy += 0.0005;
+    }
+  }
+  const finalGobletDy = gobletDy + extraSafeDy;
+
+  const minPalmarDist = (coords, px, py, pz) => {
+    let best = Infinity;
+    for (let i = 0; i < coords.length; i += 3) {
+      const d = topPlateUndersideDist(coords[i] - px, coords[i + 1] - py, coords[i + 2] - pz);
+      if (d < best) best = d;
+    }
+    return best;
+  };
+
+  let worstGobletPenMm = 0;
+  let worstGobletTriHit = 0;
+  let worstPalmarDistLMm = 0;
+  let worstPalmarDistRMm = 0;
+  let worstPalmAngleLDeg = 0;
+  let worstPalmAngleRDeg = 0;
+  let maxLocalDriftLMm = 0;
+  let maxLocalDriftRMm = 0;
+  let refLocalL = null;
+  let refLocalR = null;
+  const worst10FingerDistMm = Object.fromEntries(Object.keys(all10FingerTipSets).map((k) => [k, 0]));
+
+  for (let fi = 0; fi < gobletFrames; fi++) {
+    const t = (fi / (gobletFrames - 1)) * squatClip.duration;
+    applyWorldLockedGobletFrame(t, solvedFingerAngles);
+
+    const fpL = getWorldAnchor("flat_palm_l");
+    const fpR = getWorldAnchor("flat_palm_r");
+    const nL = getWorldPalmNormal("l");
+    const nR = getWorldPalmNormal("r");
+    worstPalmAngleLDeg = Math.max(worstPalmAngleLDeg, nL.angleTo(WORLD_UP) * RAD2DEG);
+    worstPalmAngleRDeg = Math.max(worstPalmAngleRDeg, nR.angleTo(WORLD_UP) * RAD2DEG);
+
+    const midPalm = fpL.clone().add(fpR).multiplyScalar(0.5);
+    const dbPos = new THREE.Vector3(0, midPalm.y + finalGobletDy, midPalm.z + gobletDz);
+
+    // P2-2: Measure ALL 10 individual fingers separately using exact production triangles & UNROUNDED mm!
+    for (const [fKey, tipList] of Object.entries(all10FingerTipSets)) {
+      let minD = Infinity;
+      for (const it of tipList) {
+        vTmp.fromBufferAttribute(it.sm.geometry.attributes.position, it.idx);
+        it.sm.applyBoneTransform(it.idx, vTmp);
+        vTmp.applyMatrix4(it.sm.matrixWorld);
+        const d = topPlateSurfaceDist(vTmp.x - dbPos.x, vTmp.y - dbPos.y, vTmp.z - dbPos.z);
+        if (d < minD) minD = d;
+      }
+      const mm = minD * 1000;
+      if (mm > worst10FingerDistMm[fKey]) worst10FingerDistMm[fKey] = mm;
+    }
+
+    // Measure LOCAL hand_l and hand_r rigid drift!
+    const invHL = bones.get("hand_l").matrixWorld.clone().invert();
+    const invHR = bones.get("hand_r").matrixWorld.clone().invert();
+    const locL = dbPos.clone().applyMatrix4(invHL);
+    const locR = dbPos.clone().applyMatrix4(invHR);
+    if (!refLocalL) {
+      refLocalL = locL.clone();
+      refLocalR = locR.clone();
+    } else {
+      maxLocalDriftLMm = Math.max(maxLocalDriftLMm, locL.distanceTo(refLocalL) * 1000);
+      maxLocalDriftRMm = Math.max(maxLocalDriftRMm, locR.distanceTo(refLocalR) * 1000);
+    }
+
+    const g = collectNearGeom(midPalm);
+    for (let i = 0; i < g.nearVerts.length; i += 3) {
+      const pen = pointDumbbellMaxPen(g.nearVerts[i] - dbPos.x, g.nearVerts[i + 1] - dbPos.y, g.nearVerts[i + 2] - dbPos.z);
+      if (pen * 1000 > worstGobletPenMm) worstGobletPenMm = pen * 1000;
+    }
+    for (let i = 0; i < g.nearTris.length; i += 9) {
+      const a = [g.nearTris[i] - dbPos.x, g.nearTris[i + 1] - dbPos.y, g.nearTris[i + 2] - dbPos.z];
+      const b = [g.nearTris[i + 3] - dbPos.x, g.nearTris[i + 4] - dbPos.y, g.nearTris[i + 5] - dbPos.z];
+      const c = [g.nearTris[i + 6] - dbPos.x, g.nearTris[i + 7] - dbPos.y, g.nearTris[i + 8] - dbPos.z];
+      for (let pi = 0; pi < GOBLET_CONVEX_PARTS.length; pi++) {
+        if (triangleIntersectsConvex(a, b, c, GOBLET_CONVEX_PARTS[pi], FLOAT_TOL_M)) worstGobletTriHit++;
       }
     }
 
@@ -542,88 +863,8 @@ async function main() {
       vTmp.applyMatrix4(hv.sm.matrixWorld);
       palmarCoordsR.push(vTmp.x, vTmp.y, vTmp.z);
     }
-
-    const hasVertCollision = (px, py, pz) => {
-      for (let i = 0; i < nearVerts.length; i += 3) {
-        const lx = nearVerts[i] - px;
-        const ly = nearVerts[i + 1] - py;
-        const lz = nearVerts[i + 2] - pz;
-        if (Math.abs(lx) > 0.09 || Math.abs(lz) > 0.09 || ly > 0.07 || ly < -0.21) continue;
-        if (pointDumbbellMaxPen(lx, ly, lz) > 0) return true;
-      }
-      return false;
-    };
-
-    const hasTriCollision = (px, py, pz, tolM = 0) => {
-      for (let i = 0; i < nearTris.length; i += 9) {
-        const a = [nearTris[i] - px, nearTris[i + 1] - py, nearTris[i + 2] - pz];
-        const b = [nearTris[i + 3] - px, nearTris[i + 4] - py, nearTris[i + 5] - pz];
-        const c = [nearTris[i + 6] - px, nearTris[i + 7] - py, nearTris[i + 8] - pz];
-        for (let pi = 0; pi < GOBLET_CONVEX_PARTS.length; pi++) {
-          if (triangleIntersectsConvex(a, b, c, GOBLET_CONVEX_PARTS[pi], tolM)) return true;
-        }
-      }
-      return false;
-    };
-
-    const minPalmarDist = (coords, px, py, pz) => {
-      let best = Infinity;
-      for (let i = 0; i < coords.length; i += 3) {
-        const d = topPlateUndersideDist(coords[i] - px, coords[i + 1] - py, coords[i + 2] - pz);
-        if (d < best) best = d;
-      }
-      return best;
-    };
-
-    // Binary search exact minimum non-penetrating Y on vertices, then confirm full triangle clearance!
-    let bestCandidate = null;
-    for (let zStep = 0; zStep <= 36; zStep++) {
-      const candZ = midPalm.z - 0.055 + zStep * 0.0025;
-      let lo = midPalm.y - 0.015;
-      let hi = midPalm.y + 0.09;
-      if (hasVertCollision(0, hi, candZ)) continue;
-      for (let bs = 0; bs < 14; bs++) {
-        const midY = (lo + hi) * 0.5;
-        if (hasVertCollision(0, midY, candZ)) lo = midY;
-        else hi = midY;
-      }
-      let candY = hi + 0.0032; // 3.2 mm clearance margin guarantees 0 sub-frame triangle hits while keeping palmar dist < 4.5 mm!
-      while (hasTriCollision(0, candY, candZ, 0) && candY < midPalm.y + 0.09) {
-        candY += 0.0005;
-      }
-      if (hasVertCollision(0, candY, candZ) || hasTriCollision(0, candY, candZ, 0)) continue;
-      const dL = minPalmarDist(palmarCoordsL, 0, candY, candZ);
-      const dR = minPalmarDist(palmarCoordsR, 0, candY, candZ);
-      const dMax = Math.max(dL, dR);
-      if (!bestCandidate || dMax < bestCandidate.dMax) {
-        bestCandidate = { x: 0, y: candY, z: candZ, dMax };
-      }
-      if (dMax < 0.0046) break;
-    }
-    if (!bestCandidate) {
-      throw new Error(`Goblet frame ${fi}: failed to find zero-penetration dumbbell placement`);
-    }
-
-    const dbPos = new THREE.Vector3(bestCandidate.x, bestCandidate.y, bestCandidate.z);
-
-    // Final exact verification on this frame
-    for (let i = 0; i < nearVerts.length; i += 3) {
-      const pen = pointDumbbellMaxPen(nearVerts[i] - dbPos.x, nearVerts[i + 1] - dbPos.y, nearVerts[i + 2] - dbPos.z);
-      if (pen * 1000 > worstGobletPenMm) worstGobletPenMm = pen * 1000;
-    }
-    for (let i = 0; i < nearTris.length; i += 9) {
-      const a = [nearTris[i] - dbPos.x, nearTris[i + 1] - dbPos.y, nearTris[i + 2] - dbPos.z];
-      const b = [nearTris[i + 3] - dbPos.x, nearTris[i + 4] - dbPos.y, nearTris[i + 5] - dbPos.z];
-      const c = [nearTris[i + 6] - dbPos.x, nearTris[i + 7] - dbPos.y, nearTris[i + 8] - dbPos.z];
-      for (let pi = 0; pi < GOBLET_CONVEX_PARTS.length; pi++) {
-        if (triangleIntersectsConvex(a, b, c, GOBLET_CONVEX_PARTS[pi], FLOAT_TOL_M)) worstGobletTriHit++;
-      }
-    }
-
-    const dL = minPalmarDist(palmarCoordsL, dbPos.x, dbPos.y, dbPos.z);
-    const dR = minPalmarDist(palmarCoordsR, dbPos.x, dbPos.y, dbPos.z);
-    worstPalmarDistLMm = Math.max(worstPalmarDistLMm, dL * 1000);
-    worstPalmarDistRMm = Math.max(worstPalmarDistRMm, dR * 1000);
+    worstPalmarDistLMm = Math.max(worstPalmarDistLMm, minPalmarDist(palmarCoordsL, dbPos.x, dbPos.y, dbPos.z) * 1000);
+    worstPalmarDistRMm = Math.max(worstPalmarDistRMm, minPalmarDist(palmarCoordsR, dbPos.x, dbPos.y, dbPos.z) * 1000);
 
     const rootDelta = bones.get("root").position.clone().sub(restRootPos);
     gobletRootTrans.push(roundArr([rootDelta.x, rootDelta.y, rootDelta.z], 5));
@@ -664,16 +905,46 @@ async function main() {
       },
     },
   };
-  fs.writeFileSync(path.join(outDir, "goblet_squat.clip.json"), JSON.stringify(gobletClipJson));
-
-  console.log("=== GOBLET SQUAT BAKED ===");
-  console.log(`  frames=${gobletFrames} dur=${gobletDur}s`);
+  console.log("=== GOBLET SQUAT BAKED (LOCAL HAND-FRAME RIGID LOCK + 30-FINGER HEX CONTACT) ===");
+  console.log(`  frames=${gobletFrames} dur=${gobletDur}s | rigidOffset=(dy=${(finalGobletDy*1000).toFixed(2)}mm, dz=${(gobletDz*1000).toFixed(2)}mm)`);
+  console.log(`  maxLocalHandDriftMm: L=${maxLocalDriftLMm.toFixed(4)} mm | R=${maxLocalDriftRMm.toFixed(4)} mm (target: <= 0.5 mm)`);
+  console.log(
+    `  fingerTipToHexHeadMm (final 10 fingers, unrounded worst across all 115 frames):`,
+    JSON.stringify(Object.fromEntries(Object.entries(worst10FingerDistMm).map(([k, v]) => [k, Number(v.toFixed(4))])))
+  );
   console.log(`  worstVertexPenMm = ${worstGobletPenMm.toFixed(4)} mm | triHits = ${worstGobletTriHit} (target: 0.000 mm & 0 triHits)`);
   console.log(`  worstPalmarSurfaceDistL = ${worstPalmarDistLMm.toFixed(2)} mm | R = ${worstPalmarDistRMm.toFixed(2)} mm (target: < 8 mm)`);
   console.log(`  worstPalmNormalAngleFromUp: L = ${worstPalmAngleLDeg.toFixed(2)} deg | R = ${worstPalmAngleRDeg.toFixed(2)} deg (target: <= 25 deg)`);
   console.log(`  dumbbellAxisTiltFromUp = 0.000 deg (target: <= 3 deg)`);
 
+  // P1-6 & P2-2: Verify ALL 10 left/right fingers & bilateral opposition AFTER finalGobletDy BEFORE writing file!
+  const worstFingerDistMm = Math.max(...Object.values(worst10FingerDistMm));
+  const minThumbOppAbduction = Math.min(
+    solvedFingerAngles.thumb_01_l?.abduction ?? 0,
+    solvedFingerAngles.thumb_01_r?.abduction ?? 0
+  );
+  const minThumbOppFlex = Math.min(
+    solvedFingerAngles.thumb_02_l?.flexion ?? 0,
+    solvedFingerAngles.thumb_02_r?.flexion ?? 0
+  );
+  const minPipCurl = Math.min(
+    solvedFingerAngles.index_02_l?.flexion ?? 0,
+    solvedFingerAngles.index_02_r?.flexion ?? 0,
+    solvedFingerAngles.middle_02_l?.flexion ?? 0,
+    solvedFingerAngles.middle_02_r?.flexion ?? 0,
+    solvedFingerAngles.ring_02_l?.flexion ?? 0,
+    solvedFingerAngles.ring_02_r?.flexion ?? 0,
+    solvedFingerAngles.little_02_l?.flexion ?? 0,
+    solvedFingerAngles.little_02_r?.flexion ?? 0
+  );
+
   if (
+    maxLocalDriftLMm > 0.5 ||
+    maxLocalDriftRMm > 0.5 ||
+    worstFingerDistMm > 6.0 ||
+    minThumbOppAbduction < 5.0 ||
+    minThumbOppFlex < 5.0 ||
+    minPipCurl < 6.0 ||
     worstGobletPenMm > FLOAT_TOL_M * 1000 ||
     worstGobletTriHit > 0 ||
     worstPalmarDistLMm >= 8.0 ||
@@ -681,8 +952,12 @@ async function main() {
     worstPalmAngleLDeg > 25.0 ||
     worstPalmAngleRDeg > 25.0
   ) {
-    throw new Error("Goblet Squat failed baker hard geometric gates!");
+    throw new Error(
+      `Goblet Squat failed baker hard gates (worstFingerDistMm=${worstFingerDistMm}, minPipCurl=${minPipCurl}, minThumbOpp=${minThumbOppAbduction}/${minThumbOppFlex}) — output file untouched!`
+    );
   }
+
+  fs.writeFileSync(path.join(outDir, "goblet_squat.clip.json"), JSON.stringify(gobletClipJson));
 
   // =========================================================================
   // 2. BAKE GLUTE BRIDGE FULL DYNAMIC CYCLE (Pinned Feet & Pinned Upper Back!)
