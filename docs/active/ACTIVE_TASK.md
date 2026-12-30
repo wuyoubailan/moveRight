@@ -1,7 +1,7 @@
 # 当前工作区任务状态锁（ACTIVE_TASK · 常驻 docs/active/，仅中高风险/正式任务占用）
 
 ```yaml
-skillVersion: "4.0.0"
+skillVersion: "4.1.0"
 milestone: "M2"
 taskId: ""
 runId: ""
