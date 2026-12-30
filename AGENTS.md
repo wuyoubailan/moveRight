@@ -20,7 +20,7 @@
 | 模型 | 思考档位与职责 | 可写路径与边界 |
 | --- | --- | --- |
 | **Gemini Neon** | 规划/方案/常规审查 `High`；跨模块架构/全局设计稿/核心终审 `XHigh`（上限）；编码与 3D/浏览器联调 `Medium` | 总控、契约、全部前端/Three.js 3D/姿态道具/动作驱动/UI、状态锁、缺陷汇总与 Git；`docs/active/`、`docs/handoff/`、`docs/SPEC.md`、`docs/DEFECTS.md`、`docs/README.md`、`design/`、`src/App.tsx`、`src/main.tsx`、`src/components/`、`src/pages/`、`src/styles/`、`src/three/`、`src/data/`、`public/`；禁同模型冒充独立审查 |
-| **Gemini Helium** | 默认仅作受控短命执行子代理：`Medium`（单文件复杂逻辑可 `High`），常规下禁主导规划/设计/审查；**仅当用户主动说明 Neon 没额度时，可临时接管总控/编排（Agent 禁自行查额度或擅自降级）** | 常规仅限最小交接包锁死的局部文件，**禁改共享契约、根配置、依赖、迁移、权限与发布脚本**；须有确定性自动验收，主控核完整 diff，禁提交/递归派生 |
+| **Gemini Helium** | 默认仅受控短命执行子代理：`Medium`（单文件复杂可 `High`），常规禁主导规划/设计/审查；**仅当用户主动说明 Neon 没额度或显式切换时可临时接管编排（Agent 严禁自行查额度或擅自降级）** | 常规仅改最小交接包锁死局部文件，禁擅自提交/推送或递归派生；**临时接管仍须遵守共享契约/根配置/依赖/迁移/权限/发布审批，正式审查必走独立 GPT/Codex 只读线程（Helium 自审不计）** |
 | **Codex · GPT** | 编码与并行子代理固定 `medium`；规划/调研/常规审查 `high`；高风险前审/跨模块契约/里程碑终审/冲突 `xhigh`；**`max` 仅作 GPT 专属极端攻坚** | 解耦离线调研/动作资产校验脚本/纯逻辑单测/授权无 UI 计算模块；`docs/active/HANDOFF_*.md`、`REVIEW_*.md`、`docs/research/`、`scripts/`、`tests/` 及授权非 UI 路径；有 Gemini 时禁改任何前端/3D/UI；无 Gemini 时 `medium` 接管前端，恢复后 Gemini 视觉复核 |
 
 - **微小跨界豁免**：单次低风险顺手修（`≤2` 文件、`≤20` 行，不触及契约/根配置/依赖/迁移/权限/返回栈/可见 UI 或 3D/发布脚本）允许直接修改，摘要注明并由主控核 diff。

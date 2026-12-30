@@ -4,7 +4,7 @@
 
 ## 1. 锁档与派单铁律
 
-- **不中途切档**：单对话锁死模型与档位；规划冻结后，长交互 3D/UI 编码新开 `Neon Medium`，短命原子活派 `Neon Medium` 或受控 `Helium Medium` 子代理。
+- **不中途切档**：单对话锁死模型与档位；规划冻结后，长交互 3D/UI 编码新开 `Neon Medium`，短命活派 `Neon Medium`/`Helium Medium` 子代理（仅当用户主动说明 Neon 没额度或显式切换时 Helium 可临时编排，Agent 严禁自行查额度或擅自降级）。
 - **对齐 `--cwd`**：始终传 `moveRight` 仓库根（`.`）为 `--cwd`（归入 Codex App 对应项目）；`stderr` 默认实时输出进展（`--quiet-progress` 关闭）。
 - **切档/盲审必新开**：角色或档位变化、独立审查一律 `--mode start`。
 
